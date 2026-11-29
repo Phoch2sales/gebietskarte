@@ -12,7 +12,10 @@ Nichts davon ist aktiv, bevor Florian es ausdrücklich freigibt. Stand: 29.11.20
 | Bestätigungsseiten | `tarifcheck/bestaetigen.html`, `tarifcheck/freigabe.html` | Kunde bestätigt seine Anfrage (Double-Opt-in) bzw. den Wechselauftrag für genau einen Tarif; Widerruf per Link |
 | Oberfläche | `index.html`, Reiter „Powertown“ | Eingang mit Hinweisen, Kanban, Tabelle, Rückrufe & Fristen, Auswertung, Einstellungen; Detail mit Einwilligungen, Unterlagen, Wechselfreigabe (Link oder Unterschrift), Übergabe-Paket fürs Partnerportal, Abschlüsse |
 | Abschlüsse | `powertown_contracts` (in `wechselmeister_freigabe.sql`) | Partner (Stromkreis, 4Motions, sonstige), Vertragsnummer, Laufzeit, Provision; Laufzeitende setzt die Wiedervorlage für den nächsten Wechsel |
-| Tests | `supabase/tests/` | 73 automatische Prüfungen gegen eine lokale Datenbank (nicht in Supabase ausführen) |
+| Tests | `supabase/tests/` | 80 automatische Prüfungen gegen eine lokale Datenbank (nicht in Supabase ausführen) |
+
+## Regelfall beim Abschluss
+Florian berät am Telefon, ist dabei im Portal (Stromkreis oder 4Motions) eingeloggt und löst dort die kontaktlose Unterschrift aus. Der Kunde unterschreibt den Liefervertrag selbst; P² braucht dafür keine Vollmacht. Im MultiTool: „Kundendaten kopieren“ → im Portal abschließen → „Abschluss erfassen“ mit Portal, Auftragsnummer, Zeitpunkt der Unterschrift, Tarif, Gesprächsnotiz (optional PDF des Vertrags). Freigabe per Link oder Unterschrift auf einem P²-Gerät bleiben als Ausnahmen.
 
 ## Regeln, die die Datenbank erzwingt (auch für Admins)
 - Nur Admins sehen Powertown-Leads. Zuständig kann nur ein Admin sein (Standard: Florian). Keine automatische Verteilung.

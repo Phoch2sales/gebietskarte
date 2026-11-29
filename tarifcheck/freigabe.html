@@ -15,7 +15,9 @@ main{max-width:600px;margin:0 auto;padding:28px 18px 60px}h1{font-size:1.35rem;c
 .btn.sec{background:#fff;color:var(--navy);border:1px solid var(--line)}.btn:disabled{opacity:.5;cursor:default}
 .ok{color:var(--ok);font-weight:700}.bad{color:var(--bad);font-weight:700}small{color:#5b6675}
 dl{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;margin:0}dt{color:#5b6675}dd{margin:0;font-weight:600}
-label{display:flex;gap:10px;align-items:flex-start;margin:12px 0}input[type=checkbox]{margin-top:5px;width:18px;height:18px}
+label{display:flex;gap:10px;align-items:flex-start;margin:12px 0}
+.fld{display:block;margin:12px 0}.fld input{display:block;width:100%;margin-top:4px;padding:10px;font:inherit;border:1px solid var(--line);border-radius:8px}
+canvas{display:block;width:100%;height:170px;border:1px dashed #9aa6b2;border-radius:10px;background:#fff;touch-action:none;margin-top:4px}input[type=checkbox]{margin-top:5px;width:18px;height:18px}
 .draft{background:#fff4e5;border:1px solid #f0b76a;border-radius:10px;padding:10px;font-size:.9rem}
 footer{font-size:.85rem;color:#5b6675;margin-top:30px}footer a{color:inherit}
 </style>
@@ -52,12 +54,25 @@ async function load() {
     '<div class="card"><p><b>Wechselauftrag (Fassung ' + esc(d.text_version) + ', Auftrag ' + esc(d.ref) + ')</b></p>' +
     '<p>Ich beauftrage die P hoch 2 Sales UG, genau diesen Tarif für mich zu beantragen, und bevollmächtige sie, dafür meinen bisherigen Liefervertrag zum nächstmöglichen Termin zu kündigen und den neuen Vertrag in meinem Namen abzuschließen. Die Vollmacht gilt nur für diesen einen Wechsel und endet spätestens nach 3 Monaten. Einen anderen Tarif darf P² nicht abschließen. Ich kann den Auftrag widerrufen, solange der Wechsel noch nicht ausgelöst ist. Mein gesetzliches Widerrufsrecht gegenüber dem neuen Versorger bleibt bestehen. Der Service ist für mich kostenlos; P² erhält vom Versorger eine Vermittlungsprovision.</p>' +
     '<label><input type="checkbox" id="agree"><span>Ich habe den Wechselauftrag gelesen und möchte genau diesen Tarif.</span></label>' +
+    '<span class="fld">Vor- und Nachname<input id="nm" autocomplete="name" maxlength="120"></span>' +
+    '<span class="fld">Unterschrift (mit dem Finger)<canvas id="cv" width="600" height="170" aria-label="Unterschriftsfeld"></canvas></span>' +
+    '<button class="btn sec" id="clr" type="button">Unterschrift löschen</button><br>' +
     '<button class="btn" id="ok" type="button" disabled>Wechsel verbindlich beauftragen</button><button class="btn sec" id="no" type="button">Doch nicht wechseln</button><p id="msg" role="status"></p></div>');
   const agree = document.getElementById('agree'), ok = document.getElementById('ok'), no = document.getElementById('no'), msg = document.getElementById('msg');
-  if (agree) { agree.addEventListener('change', () => { ok.disabled = !agree.checked; });
+  if (agree) {
+    const nm = document.getElementById('nm'), cv = document.getElementById('cv'), ctx = cv.getContext('2d'); let down = false, drawn = 0;
+    const blank = () => { ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, cv.width, cv.height); drawn = 0; upd(); };
+    const upd = () => { ok.disabled = !(agree.checked && nm.value.trim().length >= 2 && drawn >= 15); };
+    ctx.lineWidth = 3; ctx.lineCap = 'round'; ctx.strokeStyle = '#111';
+    const pos = ev => { const b = cv.getBoundingClientRect(); return [(ev.clientX - b.left) * cv.width / b.width, (ev.clientY - b.top) * cv.height / b.height]; };
+    cv.addEventListener('pointerdown', ev => { down = true; cv.setPointerCapture(ev.pointerId); ctx.beginPath(); ctx.moveTo(...pos(ev)); });
+    cv.addEventListener('pointermove', ev => { if (!down) return; ctx.lineTo(...pos(ev)); ctx.stroke(); drawn++; if (drawn === 15) upd(); });
+    cv.addEventListener('pointerup', () => { down = false; upd(); });
+    document.getElementById('clr').addEventListener('click', blank); blank();
+    agree.addEventListener('change', upd); nm.addEventListener('input', upd);
     ok.addEventListener('click', async () => { ok.disabled = true; msg.textContent = 'Einen Moment …';
-      try { const r = await call('wm_approval_confirm', { p_token: tok }); if (r && r.ok) app.innerHTML = '<div class="card"><p class="ok">Danke, dein Auftrag ' + esc(r.ref) + ' ist bestätigt.</p><p>Wir beantragen jetzt genau diesen Tarif für dich und melden uns, sobald der neue Versorger bestätigt hat.</p>' + revokeHtml() + '</div>';
-        else if (r && r.expired) fail('Der Link ist abgelaufen. Wir besprechen den Tarif gern noch einmal mit dir.'); else fail('Die Bestätigung hat nicht geklappt.'); bindRevoke(); }
+      try { const r = await call('wm_approval_confirm', { p_token: tok, p_signature: cv.toDataURL('image/png'), p_signer: nm.value.trim() }); if (r && r.ok) app.innerHTML = '<div class="card"><p class="ok">Danke, dein Auftrag ' + esc(r.ref) + ' ist bestätigt.</p><p>Wir beantragen jetzt genau diesen Tarif für dich und melden uns, sobald der neue Versorger bestätigt hat.</p>' + revokeHtml() + '</div>';
+        else if (r && r.expired) fail('Der Link ist abgelaufen. Wir besprechen den Tarif gern noch einmal mit dir.'); else if (r && (r.signature === false || r.name === false)) { msg.innerHTML = '<span class="bad">Bitte Namen eintragen und unterschreiben.</span>'; ok.disabled = false; return; } else fail('Die Bestätigung hat nicht geklappt.'); bindRevoke(); }
       catch (e) { ok.disabled = false; msg.innerHTML = '<span class="bad">Verbindung fehlgeschlagen.</span> Bitte versuche es noch einmal.'; } });
     no.addEventListener('click', revoke); }
   bindRevoke();

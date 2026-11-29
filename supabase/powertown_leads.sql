@@ -653,6 +653,8 @@ create policy "Admin alles" on public.powertown_lead_events   for all    to auth
 create policy "Admin lesen" on public.powertown_consents      for select to authenticated using (public.is_admin());
 create policy "Admin lesen" on public.powertown_upload_links  for select to authenticated using (public.is_admin());
 create policy "Admin lesen" on public.powertown_documents     for select to authenticated using (public.is_admin());
+drop policy if exists "Admin anlegen" on public.powertown_documents;
+create policy "Admin anlegen" on public.powertown_documents   for insert to authenticated with check (public.is_admin());
 create policy "Admin alles" on public.powertown_notifications for all    to authenticated using (public.is_admin()) with check (public.is_admin());
 create policy "Admin alles" on public.powertown_costs         for all    to authenticated using (public.is_admin()) with check (public.is_admin());
 create policy "Admin alles" on public.powertown_settings      for all    to authenticated using (public.is_admin()) with check (public.is_admin());
@@ -663,6 +665,9 @@ create policy "Admin anlegen wenn freigegeben" on public.powertown_exports for i
 
 -- Speicher: Abrechnungen nur für Admins lesbar; hochladen nur über die Edge Function (Service-Rolle)
 drop policy if exists "Powertown Belege Admin lesen" on storage.objects;
+drop policy if exists "Powertown Belege Admin hochladen" on storage.objects;
+create policy "Powertown Belege Admin hochladen" on storage.objects for insert to authenticated
+  with check (bucket_id = 'powertown-belege' and public.is_admin());
 create policy "Powertown Belege Admin lesen" on storage.objects for select to authenticated
   using (bucket_id = 'powertown-belege' and public.is_admin());
 
@@ -673,6 +678,7 @@ revoke all on public.powertown_leads, public.powertown_lead_events, public.power
 revoke all on public.powertown_leads_overview from anon, authenticated;
 grant select, insert, update, delete on public.powertown_leads, public.powertown_lead_events, public.powertown_costs to authenticated;
 grant select on public.powertown_consents, public.powertown_upload_links, public.powertown_documents, public.powertown_leads_overview to authenticated;
+grant insert on public.powertown_documents to authenticated;
 grant select, update on public.powertown_notifications, public.powertown_settings to authenticated;
 grant select, insert on public.powertown_exports to authenticated;
 grant select on public.powertown_action_log to authenticated;

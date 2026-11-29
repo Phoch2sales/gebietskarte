@@ -94,7 +94,9 @@ select t.check('33 Vertreter darf keine Freigabe anlegen', t.run(format($q$ sele
 insert into t.vars select 'appr', substr(t.run(format($q$ select (public.wm_approval_create(null, %L, '{"provider":"Testwerk","name":"Öko 24"}', now() - interval '10 minutes', 'telefon', 'Kunde wünscht Öko 24 nach Vergleich', 'V2-2026-12'))->>'token' $q$, (select v from t.vars where k = 'lead')), 'authenticated', :A), 4);
 select t.check('34 Unbestätigte Freigabe reicht nicht', t.run(format($q$ update public.powertown_leads set status = 'abgeschlossen' where id = %L returning 1 $q$, (select v from t.vars where k = 'lead')), 'authenticated', :A), 'ERR:%bestätigten Wechselfreigabe%');
 select t.check('35 Kunde sieht Tarif zur Bestätigung', t.run(format($q$ select public.wm_approval_view(%L)->'tariff'->>'name' $q$, (select v from t.vars where k = 'appr')), 'anon'), 'OK:Öko 24');
-select t.check('36 Kunde bestätigt', t.run(format($q$ select public.wm_approval_confirm(%L)->>'ok' $q$, (select v from t.vars where k = 'appr')), 'anon'), 'OK:true');
+select t.check('36a Unterschrift ohne Namen abgelehnt', t.run(format($q$ select public.wm_approval_confirm(%L, 'data:image/png;base64,' || repeat('A', 600), null)->>'ok' $q$, (select v from t.vars where k = 'appr')), 'anon'), 'OK:false');
+select t.check('36 Kunde bestätigt am Telefon mit Unterschrift', t.run(format($q$ select public.wm_approval_confirm(%L, 'data:image/png;base64,' || repeat('A', 600), 'Erika Test')->>'ok' $q$, (select v from t.vars where k = 'appr')), 'anon'), 'OK:true');
+select t.check('36b Art der Bestätigung gespeichert', (select confirm_method || '/' || signer_name from public.wm_switch_approvals where lead_id is not null), 'link_unterschrift/Erika Test');
 select t.check('37 Abschluss mit Freigabe', t.run(format($q$ update public.powertown_leads set status = 'abgeschlossen' where id = %L returning status $q$, (select v from t.vars where k = 'lead')), 'authenticated', :A), 'OK:abgeschlossen');
 select t.check('38 Freigabe verbraucht', (select (used_at is not null)::text from public.wm_switch_approvals), 'true');
 select t.check('39 Freigabe unveränderlich', t.run($q$ update public.wm_switch_approvals set tariff = '{"provider":"X","name":"Y"}' returning 1 $q$), 'ERR:%unveränderlich%');
@@ -149,6 +151,16 @@ select t.check('70 Wiedervorlage für nächsten Wechsel', (select (next_due = co
 select t.check('71 Vertreter sieht keine Abschlüsse', t.run('select count(*)::text from public.powertown_contracts', 'authenticated', :M), 'OK:0');
 select t.check('72 Abschluss nicht löschbar', t.run('delete from public.powertown_contracts returning 1', 'authenticated', :A), 'ERR:permission denied%');
 select t.check('73 Dashboard nach Partner', t.run($q$ select (public.powertown_stats(current_date - 30, current_date))->'nach_partner'->>'4motions' $q$, 'authenticated', :A), 'OK:1');
+
+-- Regelfall: kontaktlose Unterschrift im Partnerportal während des Anrufs
+select t.run($q$ insert into public.powertown_leads (name, phone, source, contact_pref) values ('Paul Portal', '+491709999999', 'empfehlung', 'telefon') returning 1 $q$, 'service_role', null, true);
+insert into t.vars select 'lead2', id::text from public.powertown_leads where name = 'Paul Portal';
+select t.check('74 Portal-Nachweis ohne Auftragsnummer abgelehnt', t.run(format($q$ select public.wm_approval_record_portal(%L, '{"provider":"LichtBlick","name":"Öko 12","commodity":"strom"}', now(), 'telefon', 'Beratung am Telefon, Kunde wählt Öko 12', '4motions', '', now())::text $q$, (select v from t.vars where k = 'lead2')), 'authenticated', :A), 'ERR:%Auftragsnummer%');
+select t.check('75 Vertreter darf keinen Portal-Nachweis erfassen', t.run(format($q$ select public.wm_approval_record_portal(%L, '{"provider":"LichtBlick","name":"Öko 12"}', now(), 'telefon', 'Beratung am Telefon, Kunde wählt Öko 12', '4motions', 'SS-777', now())::text $q$, (select v from t.vars where k = 'lead2')), 'authenticated', :M), 'ERR:%nur Admin%');
+insert into t.vars select 'pappr', substr(t.run(format($q$ select (public.wm_approval_record_portal(%L, '{"provider":"LichtBlick","name":"Öko 12","commodity":"strom"}', now() - interval '20 minutes', 'telefon', 'Beratung am Telefon, Kunde wählt Öko 12', '4motions', 'SS-777', now()))->>'id' $q$, (select v from t.vars where k = 'lead2')), 'authenticated', :A), 4);
+select t.check('76 Portal-Unterschrift gilt als Freigabe', (select confirm_method || '/' || (confirm_meta->>'partner_order_no') from public.wm_switch_approvals where id::text = (select v from t.vars where k = 'pappr')), 'portal_unterschrift/SS-777');
+select t.check('77 Abschluss mit Portal-Nachweis', t.run(format($q$ insert into public.powertown_contracts (lead_id, approval_id, commodity, partner, partner_order_no, supplier, tariff_name, term_end) values (%L, %L, 'strom', '4motions', 'SS-777', 'LichtBlick', 'Öko 12', current_date + 365) returning 1 $q$, (select v from t.vars where k = 'lead2'), (select v from t.vars where k = 'pappr')), 'authenticated', :A), 'OK:1');
+select t.check('78 Status abgeschlossen erlaubt', t.run(format($q$ update public.powertown_leads set status = 'abgeschlossen' where id = %L returning status $q$, (select v from t.vars where k = 'lead2')), 'authenticated', :A), 'OK:abgeschlossen');
 
 select n, case when ok then 'ok ' else 'FEHLER' end, name, case when ok then '' else detail end from t.results order by n;
 select count(*) filter (where ok) || ' von ' || count(*) || ' Tests bestanden' as ergebnis from t.results;

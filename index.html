@@ -2951,7 +2951,7 @@ async function ptLoadDetail(id) {
     sb.from('powertown_lead_events').select('*').eq('lead_id', id).order('created_at', { ascending: false }),
     sb.from('powertown_consents').select('*').eq('lead_id', id).order('granted_at', { ascending: false }),
     sb.from('powertown_documents').select('*').eq('lead_id', id).order('created_at', { ascending: false }),
-    sb.from('wm_switch_approvals').select('id,ref,created_at,tariff,text_version,talk_at,talk_mode,talk_note,link_expires_at,confirmed_at,confirm_method,valid_until,revoked_at,revoked_via,used_at').eq('lead_id', id).order('created_at', { ascending: false }),
+    sb.from('wm_switch_approvals').select('id,ref,created_at,tariff,text_version,talk_at,talk_mode,talk_note,link_expires_at,confirmed_at,confirm_method,confirm_meta,signer_name,valid_until,revoked_at,revoked_via,used_at').eq('lead_id', id).order('created_at', { ascending: false }),
     sb.from('powertown_contracts').select('*').eq('lead_id', id).order('created_at', { ascending: false })]);
   if (pt.sel !== id) return;
   pt.ev = e.error ? [] : e.data; pt.cons = c.error ? [] : c.data; pt.docs = d.error ? [] : d.data; pt.appr = a.error ? [] : a.data; pt.ctr = k.error ? [] : k.data; renderLead();
@@ -3046,21 +3046,23 @@ function ptDocsBox(r) {
   return out;
 }
 function ptApprovalBox(r) {
-  const out = [h('h3', null, `Wechselfreigaben (${pt.appr.length})`)];
+  const out = [h('h3', null, `Nachweise der Zustimmung (${pt.appr.length})`)];
   for (const a of pt.appr) {
-    const state = a.revoked_at ? h('span', { class: 'hr-neg' }, 'widerrufen') : a.used_at ? h('span', { class: 'hr-pos' }, 'genutzt ' + ptTs(a.used_at)) : a.confirmed_at ? h('span', { class: 'hr-pos' }, 'bestätigt (' + (a.confirm_method === 'unterschrift' ? 'Unterschrift' : 'Link') + ')') : h('span', { class: 'hr-muted' }, 'wartet auf Kunde');
+    const HOW = { portal_unterschrift: 'Unterschrift im Portal' + (a.confirm_meta && a.confirm_meta.partner_order_no ? ', Auftrag ' + a.confirm_meta.partner_order_no : ''), link_unterschrift: 'Unterschrift per Link', email_link: 'Link', unterschrift: 'Unterschrift auf P²-Gerät' };
+    const state = a.revoked_at ? h('span', { class: 'hr-neg' }, 'widerrufen') : a.used_at ? h('span', { class: 'hr-pos' }, 'genutzt ' + ptTs(a.used_at)) : a.confirmed_at ? h('span', { class: 'hr-pos' }, 'bestätigt (' + (HOW[a.confirm_method] || a.confirm_method) + ')') : h('span', { class: 'hr-muted' }, 'wartet auf Kunde');
     const t = a.tariff || {};
     out.push(h('div', { class: 'hr-card' + (a.revoked_at ? ' pt-off' : '') }, h('div', { class: 'ld-top' }, h('b', null, (t.provider || '') + ' – ' + (t.name || '')), state),
       h('small', null, [t.commodity && PT_PROD[t.commodity], t.ap_ct && 'AP ' + t.ap_ct + ' ct/kWh', t.gp_eur && 'GP ' + t.gp_eur + ' €/Monat', t.bonus_eur && 'Bonus ' + t.bonus_eur + ' €', t.laufzeit && 'Laufzeit ' + t.laufzeit + ' Mon.', t.garantie && 'Preisgarantie ' + t.garantie + ' Mon.', t.jahreskosten && 'ca. ' + ptEur(t.jahreskosten) + '/Jahr'].filter(Boolean).join(' · ')),
       h('small', { class: 'hr-muted' }, 'Ref ' + a.ref + ' · Gespräch ' + ptTs(a.talk_at) + ' (' + a.talk_mode + ') · Fassung ' + a.text_version + (a.valid_until ? ' · gültig bis ' + ptTs(a.valid_until) : '')),
       h('small', null, a.talk_note),
       !a.revoked_at && !a.used_at ? h('div', { class: 'hr-act' },
-        !a.confirmed_at ? ptBtn('Unterschrift vor Ort', () => { pt.form = 'sign:' + a.id; renderLead(); }) : null,
+        !a.confirmed_at ? ptBtn('Unterschrift auf diesem Gerät (nur vor Ort)', () => { pt.form = 'sign:' + a.id; renderLead(); }) : null,
+        a.confirmed_at && !a.used_at && a.confirm_method !== 'portal_unterschrift' ? ptBtn('Abschluss erfassen', () => { pt.form = 'ctr:' + a.id; renderLead(); }) : null,
         ptBtn('Widerruf eintragen', async () => { const via = prompt('Wie wurde widerrufen?', ''); if (via == null) return; const x = await sb.rpc('wm_approval_revoke', { p_token: null, p_id: a.id, p_via: via || 'P² (eingetragen)' }); if (x.error) { say(ptErr(x.error), true); return; } say('Freigabe widerrufen.'); ptLoadDetail(r.id); }, 'danger')) : null,
       pt.link && pt.link.kind === 'appr' && pt.link.id === a.id ? h('small', null, 'Bestätigungslink (nur jetzt sichtbar): ', h('code', null, pt.link.url)) : null,
-      pt.form === 'sign:' + a.id ? ptSignPad(r, a) : null));
+      pt.form === 'sign:' + a.id ? ptSignPad(r, a) : null, pt.form === 'ctr:' + a.id ? ptContractForm(r, a) : null));
   }
-  if (pt.form !== 'appr') out.push(h('div', { class: 'hr-act' }, ptBtn('+ Wechselfreigabe nach Gespräch anlegen', () => { pt.form = 'appr'; renderLead(); })));
+  if (pt.form !== 'appr') out.push(h('div', { class: 'hr-act' }, ptBtn('Anderer Weg (ohne Portal): Freigabe per Link an den Kunden', () => { pt.form = 'appr'; renderLead(); })));
   else out.push(ptApprovalForm(r));
   return out;
 }
@@ -3106,23 +3108,69 @@ function ptSignPad(r, a) {
       pt.form = ''; say('Freigabe bestätigt.'); ptLoadDetail(r.id);
     }, 'primary'), ptBtn('Löschen', () => { ctx.fillRect(0, 0, cv.width, cv.height); drawn = 0; }), ptBtn('Abbrechen', () => { pt.form = ''; renderLead(); })));
 }
-/* Übergabe-Paket für das Partnerportal (Weg 1, solange es keine Schnittstelle gibt) */
+/* Ablauf beim Beratungsanruf: Kundendaten ins Portal (Stromkreis/4Motions) übernehmen, Kunde unterschreibt dort kontaktlos,
+   danach hier den Abschluss mit Auftragsnummer erfassen. Die Datenbank verlangt diesen Nachweis für „abgeschlossen“. */
 function ptHandoverBox(r) {
-  const a = pt.appr.find(x => x.confirmed_at && !x.revoked_at && !x.used_at) || pt.appr.find(x => x.confirmed_at && !x.revoked_at);
-  const out = [h('h3', null, 'Übergabe an das Partnerportal')];
-  if (!a) return [...out, h('p', { class: 'hr-muted' }, 'Erst nach einer vom Kunden bestätigten Wechselfreigabe.')];
-  const t = a.tariff || {};
-  const missing = [['street', 'Straße'], ['city', 'Ort'], ['zip', 'PLZ'], ['meter_number', 'Zählernummer']].filter(([k]) => !r[k]).map(x => x[1]);
+  const missing = [['street', 'Straße'], ['zip', 'PLZ'], ['city', 'Ort'], ['meter_number', 'Zählernummer'], ['consumption_kwh', 'Verbrauch']].filter(([k]) => !r[k]).map(x => x[1]);
   const txt = ['Kunde: ' + r.name, 'Anschrift: ' + [r.street, [r.zip, r.city].filter(Boolean).join(' ')].filter(Boolean).join(', '), 'Telefon: ' + (r.phone || '–'), 'E-Mail: ' + (r.email || '–'),
-    'Sparte: ' + (PT_PROD[t.commodity] || PT_PROD[r.product]), 'Zählernummer: ' + (r.meter_number || '–'), 'Marktlokation: ' + (r.malo_id || '–'), 'Verbrauch: ' + (r.consumption_kwh ? r.consumption_kwh + ' kWh' : '–'),
-    'Bisheriger Versorger: ' + (r.current_supplier || '–'), 'Vertragsende bisher: ' + (r.contract_end ? fmtDate(r.contract_end) : '–'), '', 'Gewählter Tarif: ' + t.provider + ' – ' + t.name,
-    'Freigabe: Ref ' + a.ref + ', bestätigt ' + ptTs(a.confirmed_at) + ' (' + (a.confirm_method === 'unterschrift' ? 'Unterschrift' : 'Bestätigungslink') + ')'].join('\n');
-  out.push(h('div', { class: 'hr-card' }, h('span', null, 'Freigabe ', h('b', null, a.ref), ': ' + t.provider + ' – ' + t.name + (t.partner ? ' · über ' + (PT_PARTNER[t.partner] || t.partner) : '')),
-    missing.length ? h('small', { class: 'hr-neg' }, 'Es fehlen noch: ' + missing.join(', ') + ' (unten bei „Daten“ eintragen).') : null,
-    h('div', { class: 'hr-act' }, ptBtn('Übergabe-Paket kopieren', async () => { await ptCopy(txt, 'Kopiert. Jetzt im Portal eintragen und danach den Abschluss erfassen.'); await sb.from('powertown_lead_events').insert({ lead_id: r.id, kind: 'notiz', note: 'Übergabe-Paket für Freigabe ' + a.ref + ' kopiert' }); }, 'primary'),
-      !a.used_at ? ptBtn('Abschluss erfassen', () => { pt.form = 'ctr:' + a.id; renderLead(); }) : null)));
-  if (pt.form === 'ctr:' + a.id) out.push(ptContractForm(r, a));
+    'Sparte: ' + PT_PROD[r.product], 'Zählernummer: ' + (r.meter_number || '–'), 'Marktlokation: ' + (r.malo_id || '–'), 'Verbrauch: ' + (r.consumption_kwh ? r.consumption_kwh + ' kWh' : '–'),
+    'Bisheriger Versorger: ' + (r.current_supplier || '–'), 'Vertragsende bisher: ' + (r.contract_end ? fmtDate(r.contract_end) : '–')].join('\n');
+  const out = [h('h3', null, 'Beratung und Abschluss im Portal'),
+    h('div', { class: 'hr-card' }, h('span', null, '1. Im Portal (Stromkreis oder 4Motions) einloggen und die Kundendaten übernehmen.'),
+      missing.length ? h('small', { class: 'hr-neg' }, 'Es fehlen noch: ' + missing.join(', ') + ' (unten bei „Daten“ eintragen).') : null,
+      h('div', { class: 'hr-act' }, ptBtn('Kundendaten kopieren', () => ptCopy(txt, 'Kundendaten kopiert.'), 'primary')),
+      h('span', null, '2. Tarif mit dem Kunden durchgehen. 3. Im Portal „kontaktlose Unterschrift“ auslösen. 4. Nach der Unterschrift hier den Abschluss erfassen.'),
+      pt.form !== 'portal' ? h('div', { class: 'hr-act' }, ptBtn('Abschluss erfassen (Kunde hat im Portal unterschrieben)', () => { pt.form = 'portal'; renderLead(); })) : null)];
+  if (pt.form === 'portal') out.push(ptPortalForm(r));
   return out;
+}
+async function ptUploadDoc(r, file, kind) { // Admin lädt z. B. den unterschriebenen Vertrag (PDF) hoch
+  const OK = ['application/pdf', 'image/jpeg', 'image/png', 'image/heic', 'image/heif'];
+  if (!OK.includes(file.type) || file.size > 15728640) throw new Error('Nur PDF, JPG, PNG oder HEIC bis 15 MB.');
+  const buf = await file.arrayBuffer(), sha = [...new Uint8Array(await crypto.subtle.digest('SHA-256', buf))].map(b => b.toString(16).padStart(2, '0')).join('');
+  const path = r.id + '/' + crypto.randomUUID() + (file.type === 'application/pdf' ? '.pdf' : '.' + file.type.split('/')[1]);
+  const up = await sb.storage.from('powertown-belege').upload(path, file, { contentType: file.type, upsert: false });
+  if (up.error) throw up.error;
+  const ins = await sb.from('powertown_documents').insert({ lead_id: r.id, storage_path: path, mime: file.type, size_bytes: file.size, sha256: sha, kind, scan_status: 'sauber' });
+  if (ins.error) throw ins.error;
+}
+function ptPortalForm(r) {
+  const f = {}, inp = (k, ph, extra) => (f[k] = h('input', { type: 'text', maxlength: 120, placeholder: ph || '', ...(extra || {}) }));
+  const local = ms => new Date(ms - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 16);
+  f.partner = h('select', null, ...Object.entries(PT_PARTNER).map(([k, t]) => h('option', { value: k }, t)));
+  inp('order_no', 'Auftrags-/Vertragsnummer aus dem Portal'); f.signed = h('input', { type: 'datetime-local', value: local(Date.now()) });
+  f.commodity = h('select', null, h('option', { value: 'strom', selected: r.product !== 'gas' }, 'Strom'), h('option', { value: 'gas', selected: r.product === 'gas' }, 'Gas'));
+  inp('provider', 'Versorger, z. B. LichtBlick'); inp('name', 'Tarifname'); inp('ap_ct', 'ct/kWh', { inputmode: 'decimal' }); inp('gp_eur', '€/Monat', { inputmode: 'decimal' }); inp('bonus_eur', '€', { inputmode: 'decimal' });
+  inp('laufzeit', 'Monate', { inputmode: 'numeric' }); inp('garantie', 'Monate', { inputmode: 'numeric' }); inp('jahreskosten', '€ pro Jahr', { inputmode: 'decimal' }); inp('prov', '€', { inputmode: 'decimal' });
+  f.start = h('input', { type: 'date' }); f.end = h('input', { type: 'date' }); f.notice = h('input', { type: 'number', min: 0, max: 365, value: 30 });
+  f.talk = h('input', { type: 'datetime-local', value: local(Date.now() - 30 * 6e4) });
+  f.note = h('textarea', { rows: 3, maxlength: 2000, placeholder: 'Was wurde besprochen? Welche Tarife verglichen? Warum dieser Tarif? (mind. 10 Zeichen)' });
+  f.file = h('input', { type: 'file', accept: '.pdf,.jpg,.jpeg,.png,.heic,.heif' });
+  const ok = h('input', { type: 'checkbox' });
+  return h('form', { class: 'hr-form', onsubmit: async ev => {
+    ev.preventDefault();
+    const v = k => f[k].value.trim(), n = k => v(k) ? hrNum(v(k)) : null;
+    if (!ok.checked) { say('Bitte bestätigen, dass der Kunde im Portal selbst unterschrieben hat.', true); return; }
+    if (!v('provider') || !v('name') || !v('order_no')) { say('Portal, Auftragsnummer, Versorger und Tarif sind Pflicht.', true); return; }
+    const tariff = { provider: v('provider'), name: v('name'), commodity: f.commodity.value, ap_ct: n('ap_ct'), gp_eur: n('gp_eur'), bonus_eur: n('bonus_eur'), laufzeit: n('laufzeit'), garantie: n('garantie'), jahreskosten: n('jahreskosten'), stand: today() };
+    const x = await sb.rpc('wm_approval_record_portal', { p_lead: r.id, p_tariff: tariff, p_talk_at: new Date(f.talk.value).toISOString(), p_talk_mode: 'telefon', p_talk_note: v('note'),
+      p_partner: f.partner.value, p_partner_order_no: v('order_no'), p_signed_at: new Date(f.signed.value).toISOString() });
+    if (x.error) { say(ptErr(x.error), true); return; }
+    const c = await sb.from('powertown_contracts').insert({ lead_id: r.id, approval_id: x.data.id, commodity: f.commodity.value, partner: f.partner.value, partner_order_no: v('order_no'), supplier: tariff.provider, tariff_name: tariff.name,
+      delivery_start: f.start.value || null, term_end: f.end.value || null, notice_period_days: f.notice.value ? +f.notice.value : null, provision_expected: n('prov') });
+    if (c.error) { say('Nachweis gespeichert, Abschluss nicht: ' + ptErr(c.error), true); ptLoadDetail(r.id); return; }
+    if (f.file.files[0]) { try { await ptUploadDoc(r, f.file.files[0], 'vertrag'); } catch (e) { say('Abschluss gespeichert, aber Vertrag nicht hochgeladen: ' + ptErr(e), true); } }
+    pt.form = '';
+    if (r.status !== 'abgeschlossen') await ptUpdate(r, { status: 'abgeschlossen' }); else { await ptReload(r); ptLoadDetail(r.id); }
+    say('Abschluss gespeichert (Freigabe ' + x.data.ref + '). Die Wiedervorlage für den nächsten Wechsel ist gesetzt.'); renderLead();
+  } }, h('b', null, 'Abschluss erfassen – kontaktlose Unterschrift im Portal'),
+    h('div', { class: 'hr-row2' }, h('label', null, 'Portal', f.partner), h('label', null, 'Auftragsnummer', f.order_no)), h('div', { class: 'hr-row2' }, h('label', null, 'Unterschrieben am', f.signed), h('label', null, 'Sparte', f.commodity)),
+    h('div', { class: 'hr-row2' }, h('label', null, 'Versorger', f.provider), h('label', null, 'Tarif', f.name)), h('div', { class: 'hr-row2' }, h('label', null, 'Arbeitspreis', f.ap_ct), h('label', null, 'Grundpreis', f.gp_eur)),
+    h('div', { class: 'hr-row2' }, h('label', null, 'Bonus', f.bonus_eur), h('label', null, 'Jahreskosten', f.jahreskosten)), h('div', { class: 'hr-row2' }, h('label', null, 'Laufzeit', f.laufzeit), h('label', null, 'Preisgarantie', f.garantie)),
+    h('div', { class: 'hr-row2' }, h('label', null, 'Lieferbeginn', f.start), h('label', null, 'Laufzeitende', f.end)), h('div', { class: 'hr-row2' }, h('label', null, 'Kündigungsfrist (Tage)', f.notice), h('label', null, 'Provision erwartet', f.prov)),
+    h('div', { class: 'hr-row2' }, h('label', null, 'Gespräch begann', f.talk), h('span')), h('label', null, 'Gesprächsnotiz', f.note), h('label', null, 'Unterschriebener Vertrag (PDF aus dem Portal, optional)', f.file),
+    h('label', { class: 'ma-check' }, ok, 'Der Kunde hat diesen Tarif im Portal selbst kontaktlos unterschrieben.'),
+    h('div', { class: 'hr-act' }, h('button', { class: 'btn primary', type: 'submit' }, 'Abschluss speichern'), ptBtn('Abbrechen', () => { pt.form = ''; renderLead(); })));
 }
 function ptContractForm(r, a) {
   const t = a.tariff || {}, f = {};
@@ -3224,7 +3272,7 @@ function ptDetail(r) {
         wa && r.may_whatsapp ? h('a', { class: 'btn', href: 'https://wa.me/' + wa, target: '_blank', rel: 'noopener' }, 'WhatsApp öffnen') : null,
         r.email && r.may_email ? h('a', { class: 'btn', href: 'mailto:' + r.email }, '✉ E-Mail') : null),
       r.delete_after ? h('small', { class: 'hr-muted' }, 'Löschfrist: ' + fmtDate(r.delete_after)) : null),
-    ptDoiBox(r), ptNextForm(r), ptContactForm(r), ...ptConsentBox(r), ...ptDocsBox(r), ...ptApprovalBox(r), ...ptHandoverBox(r), ...ptContractsBox(r),
+    ptDoiBox(r), ptNextForm(r), ptContactForm(r), ...ptHandoverBox(r), ...ptContractsBox(r), ...ptDocsBox(r), ...ptConsentBox(r), ...ptApprovalBox(r),
     ptFields(r), h('h3', null, 'Weitergabe an Leadverteiler'), ptExportForm(r), h('h3', null, `Verlauf (${pt.ev.length})`)];
   if (!pt.ev.length) out.push(h('p', { class: 'hr-muted' }, 'Noch kein Verlauf.'));
   const K = { eingang: 'Eingang', erneute_anfrage: 'Erneute Anfrage', status: 'Status', kontakt: 'Kontakt', beratung: 'Beratung', notiz: 'Notiz', export: 'Übergabe', doi: 'Bestätigung', upload: 'Upload', einwilligung: 'Einwilligung', widerruf: 'Widerruf' };

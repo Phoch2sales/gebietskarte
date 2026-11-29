@@ -27,7 +27,7 @@ create table if not exists public.wm_switch_approvals (
   token_hash      text unique,                       -- sha256 des Bestätigungslinks
   link_expires_at timestamptz,
   confirmed_at    timestamptz,
-  confirm_method  text check (confirm_method is null or confirm_method in ('email_link','unterschrift')),
+  confirm_method  text check (confirm_method is null or confirm_method in ('email_link','link_unterschrift','unterschrift','portal_unterschrift')),
   confirm_meta    jsonb,
   signature       text,                              -- nur bei Unterschrift (PNG als data-URL)
   valid_until     timestamptz,                       -- Einzelvollmacht erlischt spätestens hier
@@ -37,6 +37,10 @@ create table if not exists public.wm_switch_approvals (
   constraint wm_switch_one_target check (num_nonnulls(order_id, lead_id) = 1),
   constraint wm_switch_tariff_named check (coalesce(tariff->>'provider', '') <> '' and coalesce(tariff->>'name', '') <> '')
 );
+alter table public.wm_switch_approvals add column if not exists signer_name text check (signer_name is null or length(signer_name) between 2 and 120);
+alter table public.wm_switch_approvals drop constraint if exists wm_switch_approvals_confirm_method_check;
+alter table public.wm_switch_approvals add constraint wm_switch_approvals_confirm_method_check
+  check (confirm_method is null or confirm_method in ('email_link','link_unterschrift','unterschrift','portal_unterschrift'));
 create index if not exists wm_switch_approvals_order on public.wm_switch_approvals (order_id);
 create index if not exists wm_switch_approvals_lead  on public.wm_switch_approvals (lead_id);
 
@@ -46,8 +50,8 @@ begin
   if tg_op = 'DELETE' then raise exception 'Wechselfreigaben werden nicht gelöscht (Nachweis).'; end if;
   if (new.order_id, new.lead_id, new.tariff, new.text_version, new.text_sha256, new.talk_at, new.talk_mode, new.talk_by, new.talk_note, new.created_at)
      is distinct from (old.order_id, old.lead_id, old.tariff, old.text_version, old.text_sha256, old.talk_at, old.talk_mode, old.talk_by, old.talk_note, old.created_at)
-     or (old.confirmed_at is not null and (new.confirmed_at, new.confirm_method, new.confirm_meta, new.signature)
-                                          is distinct from (old.confirmed_at, old.confirm_method, old.confirm_meta, old.signature))
+     or (old.confirmed_at is not null and (new.confirmed_at, new.confirm_method, new.confirm_meta, new.signature, new.signer_name)
+                                          is distinct from (old.confirmed_at, old.confirm_method, old.confirm_meta, old.signature, old.signer_name))
      or (old.revoked_at is not null and new.revoked_at is distinct from old.revoked_at)
      or (old.used_at is not null and new.used_at is distinct from old.used_at) then
     raise exception 'Wechselfreigaben sind nach dem Anlegen unveränderlich (nur Bestätigung, Widerruf, Ausführung).';
@@ -134,25 +138,60 @@ language sql stable security definer set search_path to '' as $$
     and a.revoked_at is null and a.link_expires_at > now();
 $$;
 
--- Kunde bestätigt per Link (anonym, einmalig)
-create or replace function public.wm_approval_confirm(p_token text) returns jsonb
+-- Kunde bestätigt per Link auf seinem eigenen Gerät (anonym, einmalig) – typischerweise während des Telefonats.
+-- Mit Namen und Unterschrift (Finger/Maus) = 'link_unterschrift'; nur Häkchen = 'email_link'.
+drop function if exists public.wm_approval_confirm(text,text,text);
+create or replace function public.wm_approval_confirm(p_token text, p_signature text default null, p_signer text default null) returns jsonb
 language plpgsql security definer set search_path to '' as $$
 declare a public.wm_switch_approvals%rowtype; v_hdr json;
 begin
   if p_token is null or p_token !~ '^[0-9a-f]{64}$' then return jsonb_build_object('ok', false); end if;
+  if p_signature is not null and (p_signature !~ '^data:image/png;base64,[A-Za-z0-9+/=]+$' or length(p_signature) < 500 or length(p_signature) > 300000) then
+    return jsonb_build_object('ok', false, 'signature', false);
+  end if;
+  if p_signature is not null and length(trim(coalesce(p_signer, ''))) < 2 then return jsonb_build_object('ok', false, 'name', false); end if;
   select * into a from public.wm_switch_approvals where token_hash = public.powertown_hash(p_token) for update;
   if not found or a.revoked_at is not null then return jsonb_build_object('ok', false); end if;
   if a.confirmed_at is not null then return jsonb_build_object('ok', true, 'already', true, 'ref', a.ref); end if;
   if a.link_expires_at < now() then return jsonb_build_object('ok', false, 'expired', true); end if;
   begin v_hdr := current_setting('request.headers', true)::json; exception when others then v_hdr := null; end;
-  update public.wm_switch_approvals set confirmed_at = now(), confirm_method = 'email_link', valid_until = now() + interval '3 months',
+  update public.wm_switch_approvals set confirmed_at = now(),
+    confirm_method = case when p_signature is null then 'email_link' else 'link_unterschrift' end,
+    signature = p_signature, signer_name = nullif(left(trim(coalesce(p_signer, '')), 120), ''),
+    valid_until = now() + interval '3 months',
     confirm_meta = jsonb_build_object('ip_sha256', public.powertown_hash(split_part(coalesce(v_hdr->>'x-forwarded-for', ''), ',', 1)),
                                       'user_agent', left(coalesce(v_hdr->>'user-agent', ''), 300))
   where id = a.id;
   if a.lead_id is not null then
-    insert into public.powertown_lead_events (lead_id, kind, note, created_by) values (a.lead_id, 'beratung', 'Kunde hat Wechselfreigabe ' || a.ref || ' bestätigt', null);
+    insert into public.powertown_lead_events (lead_id, kind, note, created_by) values (a.lead_id, 'beratung',
+      'Kunde hat Wechselfreigabe ' || a.ref || ' bestätigt' || case when p_signature is null then '' else ' (mit Unterschrift)' end, null);
   end if;
   return jsonb_build_object('ok', true, 'ref', a.ref);
+end $$;
+
+-- Regelfall Powertown: Der Kunde unterschreibt den Liefervertrag während des Beratungsanrufs selbst kontaktlos
+-- im Portal des Partners (Stromkreis, 4Motions). P² handelt dabei nicht als Bevollmächtigter.
+-- Diese Funktion hält den Nachweis fest: Gespräch, Tarif, Portal, Auftragsnummer, Zeitpunkt der Unterschrift.
+create or replace function public.wm_approval_record_portal(p_lead uuid, p_tariff jsonb, p_talk_at timestamptz, p_talk_mode text,
+  p_talk_note text, p_partner text, p_partner_order_no text, p_signed_at timestamptz) returns jsonb
+language plpgsql security definer set search_path to '' as $$
+declare v_id uuid; v_ref text;
+begin
+  if not public.is_admin() then raise exception 'nur Admin'; end if;
+  if p_lead is null or not exists (select 1 from public.powertown_leads where id = p_lead) then raise exception 'Lead nicht gefunden.'; end if;
+  if p_partner not in ('stromkreis','4motions','sonstige') then raise exception 'Bitte das Portal angeben.'; end if;
+  if length(trim(coalesce(p_partner_order_no, ''))) < 3 then raise exception 'Bitte die Auftragsnummer aus dem Portal eintragen (Nachweis der Unterschrift).'; end if;
+  if p_signed_at is null or p_signed_at > now() + interval '5 minutes' then raise exception 'Die Unterschrift muss bereits erfolgt sein.'; end if;
+  if p_talk_at > now() + interval '5 minutes' or p_talk_at < now() - interval '30 days' then raise exception 'Bitte das Datum des Beratungsgesprächs prüfen.'; end if;
+  insert into public.wm_switch_approvals (lead_id, tariff, text_version, talk_at, talk_mode, talk_note, confirmed_at, confirm_method, confirm_meta, valid_until)
+  values (p_lead, p_tariff || jsonb_build_object('partner', p_partner), 'Portal ' || p_partner, p_talk_at, p_talk_mode, p_talk_note,
+          p_signed_at, 'portal_unterschrift',
+          jsonb_build_object('partner', p_partner, 'partner_order_no', left(trim(p_partner_order_no), 60), 'recorded_by', auth.uid(), 'recorded_at', now()),
+          now() + interval '3 months')
+  returning id, ref into v_id, v_ref;
+  insert into public.powertown_lead_events (lead_id, kind, channel, note) values (p_lead, 'beratung', p_talk_mode,
+    'Kunde hat im Portal ' || p_partner || ' kontaktlos unterschrieben (Auftrag ' || left(trim(p_partner_order_no), 60) || ', Freigabe ' || v_ref || ')');
+  return jsonb_build_object('id', v_id, 'ref', v_ref);
 end $$;
 
 -- Kunde unterschreibt auf dem Gerät des Beraters (nur Admin, solange Vertreter dafür nicht freigegeben sind)
@@ -212,12 +251,14 @@ revoke all on public.wm_switch_approvals from anon, authenticated;
 grant select on public.wm_switch_approvals to authenticated;
 
 revoke all on function public.wm_transfer_allowed(uuid), public.wm_approval_create(uuid,uuid,jsonb,timestamptz,text,text,text,text),
-  public.wm_approval_view(text), public.wm_approval_confirm(text), public.wm_approval_sign(uuid,text),
+  public.wm_approval_view(text), public.wm_approval_confirm(text,text,text), public.wm_approval_sign(uuid,text),
   public.wm_approval_revoke(text,uuid,text), public.wm_orders_switch_lock(), public.wm_switch_approvals_guard(),
   public.powertown_mark_approval_used() from public, anon, authenticated;
+revoke all on function public.wm_approval_record_portal(uuid,jsonb,timestamptz,text,text,text,text,timestamptz) from public, anon, authenticated;
+grant execute on function public.wm_approval_record_portal(uuid,jsonb,timestamptz,text,text,text,text,timestamptz) to authenticated;
 grant execute on function public.wm_approval_create(uuid,uuid,jsonb,timestamptz,text,text,text,text),
   public.wm_approval_sign(uuid,text), public.wm_transfer_allowed(uuid) to authenticated;
-grant execute on function public.wm_approval_view(text), public.wm_approval_confirm(text), public.wm_approval_revoke(text,uuid,text) to anon, authenticated;
+grant execute on function public.wm_approval_view(text), public.wm_approval_confirm(text,text,text), public.wm_approval_revoke(text,uuid,text) to anon, authenticated;
 grant execute on function public.wm_transfer_allowed(uuid) to service_role;
 
 -- =====================================================================================================
