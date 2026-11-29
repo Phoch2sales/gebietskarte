@@ -9,21 +9,25 @@ Nichts davon ist aktiv, bevor Florian es ausdrücklich freigibt. Stand: 29.11.20
 | Datenbank Wechselsperre | `supabase/wechselmeister_freigabe.sql` | Wechselfreigaben nach Gespräch; Sperre für Wechselmeister-Aufträge und Powertown-Abschlüsse; V1-Dauervollmacht abgeschaltet |
 | Formular-Eingang | `supabase/functions/powertown-intake/` | Prüft Anfragen, legt Lead und jede Einwilligung einzeln an, Dubletten-, Spam- und Ratenschutz |
 | Tarifcheck-Seite | `tarifcheck/index.html` | Landingpage; Datenschutz-Kenntnisnahme und Kontakt-Einwilligung jetzt getrennt |
-| Tests | `supabase/tests/` | 67 automatische Prüfungen gegen eine lokale Datenbank (nicht in Supabase ausführen) |
+| Bestätigungsseiten | `tarifcheck/bestaetigen.html`, `tarifcheck/freigabe.html` | Kunde bestätigt seine Anfrage (Double-Opt-in) bzw. den Wechselauftrag für genau einen Tarif; Widerruf per Link |
+| Oberfläche | `index.html`, Reiter „Powertown“ | Eingang mit Hinweisen, Kanban, Tabelle, Rückrufe & Fristen, Auswertung, Einstellungen; Detail mit Einwilligungen, Unterlagen, Wechselfreigabe (Link oder Unterschrift), Übergabe-Paket fürs Partnerportal, Abschlüsse |
+| Abschlüsse | `powertown_contracts` (in `wechselmeister_freigabe.sql`) | Partner (Stromkreis, 4Motions, sonstige), Vertragsnummer, Laufzeit, Provision; Laufzeitende setzt die Wiedervorlage für den nächsten Wechsel |
+| Tests | `supabase/tests/` | 73 automatische Prüfungen gegen eine lokale Datenbank (nicht in Supabase ausführen) |
 
 ## Regeln, die die Datenbank erzwingt (auch für Admins)
 - Nur Admins sehen Powertown-Leads. Zuständig kann nur ein Admin sein (Standard: Florian). Keine automatische Verteilung.
 - Kontakt per Telefon, WhatsApp oder E-Mail lässt sich nur eintragen, wenn eine gültige Einwilligung für genau diesen Weg vorliegt. Für Telefon zusätzlich bestätigter Double-Opt-in (abschaltbar nur in den Einstellungen). Jede Verwendung wird an der Einwilligung vermerkt.
 - Einwilligungen sind unveränderlich; Widerruf nur über eine Funktion; Aufbewahrung 5 Jahre (§ 7a UWG), auch wenn der Lead gelöscht wird.
 - „Bereit zur Beratung“ nur mit bestätigtem Double-Opt-in, vollständigen Unterlagen und gültiger Kontakt-Einwilligung.
+- Ein Abschluss beim Partner lässt sich nur mit bestätigter Freigabe dieses Kunden und genau diesem Versorger/Tarif erfassen; Abschlüsse werden nicht gelöscht, nur storniert.
 - „Vertrag abgeschlossen“ (Powertown) und „übermittelt/aktiv“ (Wechselmeister) nur mit einer Wechselfreigabe, die nach einem dokumentierten Gespräch angelegt und vom Kunden selbst bestätigt wurde (E-Mail-Link oder Unterschrift), für genau diesen Tarif, nicht widerrufen, nur einmal nutzbar.
 - Neue Dauervollmachten (V1, automatischer Wechsel bei Schweigen) werden abgelehnt.
 - Upload- und Bestätigungslinks: nur der Hash wird gespeichert. Upload-Links gelten 7 Tage, sind widerrufbar und nach „Fertig“ deaktiviert; nur PDF, JPG, PNG, HEIC bis 15 MB.
 - Benachrichtigungen enthalten nur die Lead-Referenz, keine Namen oder Telefonnummern.
 
 ## Noch offen (nächste Schritte)
-1. MultiTool-Oberfläche auf die neuen Status umbauen: Kanban und Tabelle, Einwilligungen, Upload-Link, Wechselfreigabe, Dashboard. Die heutige Oberfläche im Reiter „Powertown“ nutzt noch die alten Status.
-2. Edge Function für den Upload (Kundenseite) und für die Bestätigungsseiten (Double-Opt-in, Wechselfreigabe).
+1. Upload-Seite für Kunden (`tarifcheck/upload.html`) mit Edge Function – die Links lassen sich schon erzeugen, die Seite fehlt noch.
+2. Schnittstelle zu Stromkreis / 4Motions: bis dahin Übergabe-Paket (kopieren) und Abschluss von Hand erfassen; API oder Datei-Import, sobald der Partner eine Beschreibung liefert.
 3. Mailversand (Double-Opt-in, Upload-Link, Benachrichtigungen an Florian) über Microsoft 365 – Kosten vorher klären.
 4. Tägliche Aufgaben (Fristen, Rückrufe, Löschfrist): pg_cron ist nicht installiert; bis dahin per Knopf.
 5. Schadsoftwareprüfung für hochgeladene Dateien: noch keine; Dateien bleiben bis zur Prüfung auf „ausstehend“.

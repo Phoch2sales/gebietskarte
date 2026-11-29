@@ -329,6 +329,18 @@ dialog::backdrop{background:rgba(5,15,22,.55)}
 .ld-top{display:flex;gap:8px;align-items:center;justify-content:space-between}
 .ld-pill{display:inline-block;color:#fff;border-radius:999px;padding:2px 9px;font-size:.78em;font-weight:800;white-space:nowrap}
 .ld-due{color:var(--s-part);font-weight:800}.ld-due.over{color:var(--danger)}
+.pt-kan{display:flex;gap:10px;overflow-x:auto;padding-bottom:10px;align-items:flex-start}
+.pt-col{flex:0 0 230px;background:var(--field);border:1px solid var(--line);border-radius:12px;padding:8px;min-height:120px}
+.pt-col.pt-drop{outline:2px dashed var(--navy2,#2f6fde)}
+.pt-colh{padding:6px 4px 8px;font-size:.9em}
+.pt-card{display:grid;gap:3px;background:var(--bg,#fff);border:1px solid var(--line);border-radius:10px;padding:8px;margin-bottom:8px;cursor:grab;font-size:.88em}
+.pt-card .pt-mv{font-size:.85em;margin-top:4px}
+.pt-flags{display:flex;flex-wrap:wrap;gap:8px}
+.pt-over{border-left:4px solid var(--danger)!important}.pt-crit{border-left:4px solid var(--s-part)!important}
+tr.pt-over td:first-child{box-shadow:inset 4px 0 var(--danger)}tr.pt-crit td:first-child{box-shadow:inset 4px 0 var(--s-part)}
+.pt-tbl td,.pt-tbl th{text-align:left}.pt-sort{cursor:pointer;user-select:none}
+.pt-off{opacity:.6}
+.pt-sign{width:100%;max-width:600px;border:1px solid var(--line);border-radius:8px;touch-action:none;background:#fff}
 .ld-stats{display:flex;gap:14px;flex-wrap:wrap;font-size:.92em}
 .ld-chips,.ld-checks,.ld-quick{display:flex;gap:6px;flex-wrap:wrap}
 .ld-chip{border:1.5px solid var(--c,var(--line));background:var(--field);color:var(--fg);border-radius:999px;padding:6px 11px;font:inherit;font-size:.85em;font-weight:700;cursor:pointer}
@@ -2658,49 +2670,89 @@ function leadDetail(r) {
   return out;
 }
 
-/* ===== Powertown-Leadpool (nur Admin, supabase/powertown_leads.sql) =====
-   Anfragen aus Instagram/Facebook/Landingpage. Keine Weitergabe an Vertreter; Export nur einzeln, protokolliert und wenn freigeschaltet. */
+/* ===== Powertown-CRM (nur Admin, supabase/powertown_leads.sql + wechselmeister_freigabe.sql) =====
+   Die Regeln (Einwilligung, Double-Opt-in, Unterlagen, Wechselfreigabe, Zuständigkeit) prüft die Datenbank.
+   Die Oberfläche zeigt sie nur an und gibt die Meldungen der Datenbank weiter. Keine Weitergabe an Vertreter. */
 const PT_ST = [
-  ['neu', 'Neu', '#7d8b95'], ['bestaetigt', 'Eingang bestätigt', '#0b7285'], ['kontaktieren', 'Kontaktieren', '#2f6fde'], ['info_fehlt', 'Infos fehlen', '#d9730d'],
-  ['vergleich', 'Tarifvergleich', '#7c4dcc'], ['angebot', 'Angebot', '#1971c2'], ['wiedervorlage', 'Wiedervorlage', '#5c7cfa'], ['gewonnen', 'Gewonnen', '#1f9d55'], ['verloren', 'Verloren', '#c62828']
+  ['neu', 'Neu', '#7d8b95'], ['doi_ausstehend', 'Bestätigung offen', '#868e96'], ['wartet_abrechnung', 'Wartet auf Abrechnung', '#d9730d'],
+  ['abrechnung_eingegangen', 'Abrechnung da', '#0b7285'], ['abrechnung_pruefung', 'In Prüfung', '#1098ad'], ['vergleich_vorbereitet', 'Vergleich fertig', '#7c4dcc'],
+  ['bereit_beratung', 'Bereit zur Beratung', '#2f6fde'], ['rueckruf_geplant', 'Rückruf geplant', '#5c7cfa'], ['kontaktiert', 'Kontaktiert', '#4263eb'],
+  ['angebot', 'Angebot', '#1971c2'], ['wiedervorlage', 'Wiedervorlage', '#845ef7'], ['abgeschlossen', 'Abgeschlossen', '#1f9d55'],
+  ['kein_abschluss', 'Kein Abschluss', '#c62828'], ['storniert', 'Storniert', '#a61e4d']
 ];
-const PT_DONE = new Set(['gewonnen', 'verloren']);
-const PT_CH = { landingpage: 'Tarifcheck-Seite', instagram: 'Instagram', instagram_dm: 'Instagram-DM', facebook: 'Facebook', whatsapp: 'WhatsApp', email: 'E-Mail', telefon: 'Telefon', manuell: 'Manuell' };
+const PT_DONE = new Set(['abgeschlossen', 'kein_abschluss', 'storniert']);
+const PT_SRC = { powertown_instagram: 'Powertown Instagram', powertown_facebook: 'Powertown Facebook', powertown_landingpage: 'Tarifcheck-Seite', homepage: 'Homepage',
+  vibe_prospecting: 'Vibe Prospecting', whatsapp: 'WhatsApp', empfehlung: 'Empfehlung', door_to_door: 'Door-to-Door', eigen: 'Eigene Kontakte', manuell: 'Manuell', sonstige: 'Sonstige' };
+const PT_Q = { kalt: 'Kalt', interessiert: 'Interessiert', warm: 'Warm', qualifiziert: 'Qualifiziert', beratungsbereit: 'Beratungsbereit', abschlussbereit: 'Abschlussbereit' };
+const PT_DOCS = { fehlt: 'Unterlagen fehlen', teilweise: 'Unterlagen teilweise', vollstaendig: 'Unterlagen vollständig' };
 const PT_PROD = { strom: 'Strom', gas: 'Gas', beides: 'Strom + Gas' };
 const PT_PREF = { telefon: 'Anruf', whatsapp: 'WhatsApp', email: 'E-Mail' };
+const PT_CONS = { datenschutz_kenntnis: 'Datenschutz gelesen', telefon_beratung: 'Anruf', email_kontakt: 'E-Mail', whatsapp_kontakt: 'WhatsApp', werbung: 'Werbung' };
+const PT_PARTNER = { stromkreis: 'Stromkreis', '4motions': '4Motions (stromschalten.de)', sonstige: 'Sonstige' };
+const PT_CST = { beantragt: 'Beantragt', bestaetigt: 'Bestätigt', beliefert: 'Beliefert', abgelehnt: 'Abgelehnt', storniert: 'Storniert', gekuendigt: 'Gekündigt' };
+const PT_NOTE = { neue_anfrage: 'Neue Anfrage', doi_bestaetigt: 'Anfrage bestätigt', abrechnung_eingegangen: 'Abrechnung eingegangen', beratungsbereit: 'Bereit zur Beratung',
+  rueckruf_faellig: 'Rückruf fällig', frist: 'Frist läuft ab', wiedervorlage: 'Wiedervorlage', widerruf: 'Widerruf' };
+const PT_TEXT_VERSION = 'V2-2026-12-ENTWURF';
 const ptSt = k => PT_ST.find(x => x[0] === k) || PT_ST[0];
-const pt = { rows: [], ev: [], set: null, log: [], loaded: false, busy: false, err: '', view: 'inbox', sel: null, q: '', exp: false, add: false };
-const ptIsDue = (r, t = today()) => !PT_DONE.has(r.status) && !!r.next_due && r.next_due <= t;
+const pt = { rows: [], ev: [], cons: [], docs: [], appr: [], ctr: [], notes: [], costs: [], stats: null, set: null, log: [], loaded: false, busy: false, err: '',
+  view: 'inbox', sel: null, q: '', fs: '', fsrc: '', sort: 'created_at', desc: true, exp: false, add: false, form: '', link: null, range: 30 };
+const ptIsDue = (r, t = today()) => !PT_DONE.has(r.status) && ((!!r.next_due && r.next_due <= t) || (!!r.callback_at && r.callback_at.slice(0, 10) <= t));
+const ptTs = d => d ? new Date(d).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' }) : '–';
+const ptEur = n => n == null ? '–' : Number(n).toLocaleString('de-DE', { style: 'currency', currency: 'EUR' });
+const ptUrl = (page, tok) => new URL('tarifcheck/' + page + '#t=' + tok, location.href).href;
+const ptErr = e => (e && e.message ? e.message : String(e || 'Unbekannter Fehler')).replace(/^.*?ERROR:\s*/, '');
 
 async function ptLoad() {
   if (!sb || !me || !isAdmin()) return;
   pt.busy = true; renderLead();
-  const [l, s] = await Promise.all([sb.from('powertown_leads').select('*').order('created_at', { ascending: false }).limit(2000), sb.from('powertown_settings').select('*').eq('id', 1).maybeSingle()]);
+  const [l, s, n] = await Promise.all([
+    sb.from('powertown_leads_overview').select('*').order('created_at', { ascending: false }).limit(2000),
+    sb.from('powertown_settings').select('*').eq('id', 1).maybeSingle(),
+    sb.from('powertown_notifications').select('*').is('sent_at', null).order('created_at', { ascending: false }).limit(100)]);
   pt.busy = false;
   const err = l.error || s.error;
-  if (err) { pt.err = /does not exist|schema cache/i.test(err.message || '') ? 'Der Powertown-Leadpool ist auf dem Server noch nicht eingerichtet (supabase/powertown_leads.sql ausführen).' : 'Powertown-Leads konnten nicht geladen werden.'; renderLead(); return; }
-  pt.err = ''; pt.rows = l.data; pt.set = s.data; pt.loaded = true; renderLead();
+  if (err) { pt.err = /does not exist|schema cache/i.test(err.message || '') ? 'Das Powertown-CRM ist auf dem Server noch nicht eingerichtet (supabase/powertown_leads.sql und wechselmeister_freigabe.sql ausführen).' : 'Powertown-Leads konnten nicht geladen werden.'; renderLead(); return; }
+  pt.err = ''; pt.rows = l.data; pt.set = s.data; pt.notes = n.error ? [] : n.data; pt.loaded = true; renderLead();
 }
-function ptClear() { pt.rows = []; pt.ev = []; pt.set = null; pt.log = []; pt.loaded = false; pt.sel = null; pt.exp = false; }
+function ptClear() { Object.assign(pt, { rows: [], ev: [], cons: [], docs: [], appr: [], ctr: [], notes: [], costs: [], stats: null, set: null, log: [], loaded: false, sel: null, exp: false, form: '', link: null }); }
+async function ptReload(r) { // Zeile neu aus der Übersicht laden (Kennzeichen wie „darf anrufen“ rechnet die Datenbank)
+  const x = await sb.from('powertown_leads_overview').select('*').eq('id', r.id).single();
+  if (!x.error) { Object.assign(r, x.data); const i = pt.rows.findIndex(y => y.id === r.id); if (i >= 0) pt.rows[i] = r; }
+}
 
 function ptPill(k) { const s = ptSt(k); return h('span', { class: 'ld-pill', style: 'background:' + s[2] }, s[1]); }
+function ptFlags(r) {
+  return h('small', { class: 'pt-flags' },
+    h('span', { class: r.may_call ? 'hr-pos' : 'hr-muted', title: 'Anruf erlaubt' }, (r.may_call ? '✓' : '✗') + ' Anruf'),
+    h('span', { class: r.may_whatsapp ? 'hr-pos' : 'hr-muted' }, (r.may_whatsapp ? '✓' : '✗') + ' WhatsApp'),
+    h('span', { class: r.may_email ? 'hr-pos' : 'hr-muted' }, (r.may_email ? '✓' : '✗') + ' E-Mail'),
+    h('span', { class: r.docs_status === 'vollstaendig' ? 'hr-pos' : r.docs_status === 'teilweise' ? '' : 'hr-muted' }, PT_DOCS[r.docs_status] || ''));
+}
+function ptDueTxt(r) {
+  const t = today();
+  if (PT_DONE.has(r.status)) return null;
+  if (r.deadline_critical) return h('small', { class: 'ld-due over' }, 'Frist kritisch: Vertrag endet ' + fmtDate(r.contract_end));
+  if (r.callback_at) { const d = r.callback_at.slice(0, 10); return h('small', { class: 'ld-due' + (r.callback_at < new Date().toISOString() ? ' over' : '') }, (r.callback_at < new Date().toISOString() ? 'Rückruf überfällig: ' : 'Rückruf ') + ptTs(r.callback_at)); }
+  if (r.next_due) return h('small', { class: 'ld-due' + (r.next_due < t ? ' over' : '') }, r.next_due < t ? 'Überfällig seit ' + fmtDate(r.next_due) : r.next_due === t ? 'Heute fällig' : 'Fällig am ' + fmtDate(r.next_due));
+  return null;
+}
 function ptRow(r) {
-  const t = today(), due = r.next_due && !PT_DONE.has(r.status);
-  return h('button', { class: 'ld-row', type: 'button', onclick: () => ptOpen(r) },
+  return h('button', { class: 'ld-row' + (r.overdue ? ' pt-over' : r.deadline_critical ? ' pt-crit' : ''), type: 'button', onclick: () => ptOpen(r) },
     h('span', { class: 'ld-top' }, h('b', null, r.name), ptPill(r.status)),
-    h('span', null, [PT_PROD[r.product], r.customer_type === 'gewerbe' ? 'Gewerbe' : 'Privat', r.zip, 'möchte ' + PT_PREF[r.contact_pref]].filter(Boolean).join(' · ')),
-    h('small', { class: 'hr-muted' }, [new Date(r.created_at).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' }), PT_CH[r.channel] || r.channel, r.reel_id && 'Reel ' + r.reel_id, r.utm_campaign].filter(Boolean).join(' · ')),
-    due ? h('small', { class: 'ld-due' + (r.next_due < t ? ' over' : '') }, r.next_due < t ? 'Überfällig seit ' + fmtDate(r.next_due) : r.next_due === t ? 'Heute fällig' : 'Fällig am ' + fmtDate(r.next_due)) : null);
+    h('span', null, [PT_PROD[r.product], r.customer_type === 'gewerbe' ? 'Gewerbe' : 'Privat', r.zip, PT_Q[r.quality], 'möchte ' + PT_PREF[r.contact_pref]].filter(Boolean).join(' · ')),
+    h('small', { class: 'hr-muted' }, [ptTs(r.created_at), PT_SRC[r.source] || r.source, r.reel_id && 'Reel ' + r.reel_id, r.utm_campaign, 'Ref ' + r.ref].filter(Boolean).join(' · ')),
+    ptFlags(r), ptDueTxt(r));
 }
 function ptStats() {
-  const t = today(), n = pt.rows.filter(r => r.status === 'neu').length, due = pt.rows.filter(r => ptIsDue(r, t)), over = due.filter(r => r.next_due < t).length;
-  return h('div', { class: 'ld-stats' }, h('span', null, h('b', null, n), ' neu'), h('span', null, h('b', null, due.length), ' fällig'), over ? h('span', { class: 'hr-neg' }, h('b', null, over), ' überfällig') : null,
-    h('span', null, h('b', null, pt.rows.filter(r => r.status === 'gewonnen').length), ' gewonnen'),
+  const t = today(), n = pt.rows.filter(r => r.status === 'neu' || r.status === 'doi_ausstehend').length, due = pt.rows.filter(r => ptIsDue(r, t)), crit = pt.rows.filter(r => r.deadline_critical).length;
+  return h('div', { class: 'ld-stats' }, h('span', null, h('b', null, n), ' neu'), h('span', null, h('b', null, pt.rows.filter(r => r.status === 'bereit_beratung').length), ' beratungsbereit'),
+    h('span', null, h('b', null, due.length), ' fällig'), crit ? h('span', { class: 'hr-neg' }, h('b', null, crit), ' Frist kritisch') : null,
+    pt.notes.length ? h('span', null, h('b', null, pt.notes.length), ' Hinweise') : null,
     pt.set && pt.set.publishing_enabled ? h('span', { class: 'hr-pos' }, 'Veröffentlichen: AN') : h('span', { class: 'hr-muted' }, 'Veröffentlichen: aus'));
 }
 function ptNav() {
-  const tabs = [['inbox', 'Eingang'], ['pipe', 'Pipeline'], ['all', 'Alle'], ['due', 'Rückrufe'], ['stats', 'Auswertung'], ['set', 'Einstellungen']];
-  return h('div', { class: 'ld-chips' }, ...tabs.map(([k, t]) => h('button', { class: 'ld-chip', type: 'button', 'aria-pressed': String(pt.view === k), onclick: () => { pt.view = k; pt.sel = null; renderLead(); $('leadBody').scrollTop = 0; } }, t)));
+  const tabs = [['inbox', 'Eingang'], ['kanban', 'Kanban'], ['table', 'Tabelle'], ['due', 'Rückrufe & Fristen'], ['stats', 'Auswertung'], ['set', 'Einstellungen']];
+  return h('div', { class: 'ld-chips' }, ...tabs.map(([k, t]) => h('button', { class: 'ld-chip', type: 'button', 'aria-pressed': String(pt.view === k), onclick: () => { pt.view = k; pt.sel = null; renderLead(); $('leadBody').scrollTop = 0; if (k === 'stats') ptLoadStats(); } }, t)));
 }
 function ptList(rows, empty) { return rows.length ? rows.map(ptRow) : [h('p', { class: 'hr-muted' }, empty)]; }
 
@@ -2710,66 +2762,169 @@ function ptView() {
   const sel = pt.sel && pt.rows.find(r => r.id === pt.sel);
   if (sel) return ptDetail(sel);
   const out = [ptStats(), ptNav()], t = today();
-  if (pt.view === 'inbox') out.push(ptNewForm(), h('h3', null, 'Neue Anfragen'), ...ptList(pt.rows.filter(r => r.status === 'neu'), 'Keine neuen Anfragen. Sobald jemand die Tarifcheck-Seite ausfüllt, erscheint er hier.'));
-  else if (pt.view === 'due') out.push(h('h3', null, 'Rückrufe und nächste Schritte'), ...ptList(pt.rows.filter(r => ptIsDue(r, t)).sort((a, b) => a.next_due.localeCompare(b.next_due)), 'Heute ist nichts fällig.'));
-  else if (pt.view === 'pipe') {
-    for (const [k, txt, c] of PT_ST) { const rows = pt.rows.filter(r => r.status === k); if (!rows.length) continue; out.push(h('h3', { style: 'border-left:5px solid ' + c + ';padding-left:8px' }, `${txt} (${rows.length})`), ...rows.slice(0, 50).map(ptRow)); }
-    if (!pt.rows.length) out.push(h('p', { class: 'hr-muted' }, 'Noch keine Powertown-Leads.'));
-  } else if (pt.view === 'all') {
-    const q = h('input', { class: 'hr-sel', type: 'search', placeholder: 'Suchen: Name, PLZ, Telefon, E-Mail, Reel …', value: pt.q, 'aria-label': 'Suchen' }), list = h('div', { class: 'ld-list' });
-    const draw = () => { const s = pt.q.trim().toLowerCase(), rows = pt.rows.filter(r => !s || [r.name, r.zip, r.phone, r.email, r.reel_id, r.utm_campaign, r.notes].join(' ').toLowerCase().includes(s)); list.textContent = ''; list.append(h('p', { class: 'hr-muted' }, `${rows.length} von ${pt.rows.length}`), ...rows.slice(0, 200).map(ptRow)); };
-    q.addEventListener('input', () => { pt.q = q.value; draw(); }); draw(); out.push(q, list);
-  } else if (pt.view === 'stats') out.push(...ptStatsView());
+  if (pt.view === 'inbox') {
+    out.push(ptNewForm());
+    if (pt.notes.length) out.push(h('h3', null, 'Hinweise'), ...pt.notes.slice(0, 30).map(n => { const r = pt.rows.find(x => x.ref === n.lead_ref);
+      return h('div', { class: 'hr-card' }, h('div', { class: 'ld-top' }, h('span', null, h('b', null, PT_NOTE[n.kind] || n.kind), ' · ', r ? r.name : 'Ref ' + (n.lead_ref || '–'), ' · ', ptTs(n.created_at)),
+        h('span', null, r ? h('button', { class: 'btn', type: 'button', onclick: () => ptOpen(r) }, 'Öffnen') : null, h('button', { class: 'btn', type: 'button', onclick: () => ptNoteDone(n) }, 'Erledigt')))); }));
+    out.push(h('h3', null, 'Neue Anfragen'), ...ptList(pt.rows.filter(r => r.status === 'neu' || r.status === 'doi_ausstehend'), 'Keine neuen Anfragen. Sobald jemand die Tarifcheck-Seite ausfüllt, erscheint er hier.'));
+  } else if (pt.view === 'due') {
+    const rows = pt.rows.filter(r => ptIsDue(r, t) || r.deadline_critical).sort((a, b) => (a.callback_at || a.next_due || '9').localeCompare(b.callback_at || b.next_due || '9'));
+    out.push(h('div', { class: 'hr-act' }, h('button', { class: 'btn', type: 'button', onclick: ptPlanNotes }, 'Fälligkeiten jetzt prüfen')), h('h3', null, 'Rückrufe, Wiedervorlagen und kritische Fristen'), ...ptList(rows, 'Heute ist nichts fällig.'));
+  } else if (pt.view === 'kanban') out.push(ptKanban());
+  else if (pt.view === 'table') out.push(...ptTable());
+  else if (pt.view === 'stats') out.push(...ptStatsView());
   else if (pt.view === 'set') out.push(...ptSettings());
   return out;
 }
 
+/* ----- Kanban: Karte ziehen oder über das Auswahlfeld verschieben; die Datenbank prüft jeden Wechsel ----- */
+async function ptMove(r, st) {
+  if (st === r.status) return;
+  if (await ptUpdate(r, { status: st })) { say('Status: ' + ptSt(st)[1]); renderLead(); }
+}
+function ptKanban() {
+  const wrap = h('div', { class: 'pt-kan' });
+  for (const [k, txt, c] of PT_ST) {
+    const rows = pt.rows.filter(r => r.status === k);
+    const col = h('div', { class: 'pt-col', 'data-st': k }, h('div', { class: 'pt-colh', style: 'border-top:4px solid ' + c }, h('b', null, txt), h('span', { class: 'hr-muted' }, ' ' + rows.length)));
+    col.addEventListener('dragover', ev => { ev.preventDefault(); col.classList.add('pt-drop'); });
+    col.addEventListener('dragleave', () => col.classList.remove('pt-drop'));
+    col.addEventListener('drop', ev => { ev.preventDefault(); col.classList.remove('pt-drop'); const r = pt.rows.find(x => x.id === ev.dataTransfer.getData('text/plain')); if (r) ptMove(r, k); });
+    for (const r of rows.slice(0, 60)) {
+      const mv = h('select', { class: 'pt-mv', 'aria-label': 'Verschieben nach', onclick: ev => ev.stopPropagation() }, ...PT_ST.map(([s, t]) => h('option', { value: s, selected: s === r.status }, t)));
+      mv.addEventListener('change', () => ptMove(r, mv.value));
+      const card = h('div', { class: 'pt-card' + (r.overdue ? ' pt-over' : r.deadline_critical ? ' pt-crit' : ''), draggable: 'true', tabindex: '0', onclick: () => ptOpen(r) },
+        h('b', null, r.name), h('small', null, [PT_PROD[r.product], r.zip, PT_SRC[r.source]].filter(Boolean).join(' · ')), ptFlags(r), ptDueTxt(r), mv);
+      card.addEventListener('dragstart', ev => ev.dataTransfer.setData('text/plain', r.id));
+      card.addEventListener('keydown', ev => { if (ev.key === 'Enter') ptOpen(r); });
+      col.append(card);
+    }
+    wrap.append(col);
+  }
+  return wrap;
+}
+
+/* ----- Tabelle mit Suche, Filter und Sortierung ----- */
+function ptTable() {
+  const q = h('input', { class: 'hr-sel', type: 'search', placeholder: 'Suchen: Name, PLZ, Telefon, E-Mail, Ref, Reel …', value: pt.q, 'aria-label': 'Suchen' });
+  const fs = h('select', { class: 'hr-sel', 'aria-label': 'Status' }, h('option', { value: '' }, 'Alle Status'), ...PT_ST.map(([k, t]) => h('option', { value: k, selected: pt.fs === k }, t)));
+  const fsrc = h('select', { class: 'hr-sel', 'aria-label': 'Quelle' }, h('option', { value: '' }, 'Alle Quellen'), ...Object.entries(PT_SRC).map(([k, t]) => h('option', { value: k, selected: pt.fsrc === k }, t)));
+  const box = h('div', { class: 'hr-tblwrap' });
+  const COLS = [['name', 'Name'], ['status', 'Status'], ['source', 'Quelle'], ['quality', 'Qualität'], ['product', 'Produkt'], ['zip', 'PLZ'], ['docs_status', 'Unterlagen'], ['may_call', 'Anruf'], ['next_due', 'Wiedervorlage'], ['contract_end', 'Vertragsende'], ['created_at', 'Eingang']];
+  const draw = () => {
+    const s = pt.q.trim().toLowerCase();
+    let rows = pt.rows.filter(r => (!pt.fs || r.status === pt.fs) && (!pt.fsrc || r.source === pt.fsrc) && (!s || [r.name, r.zip, r.phone, r.email, r.ref, r.reel_id, r.utm_campaign, r.notes].join(' ').toLowerCase().includes(s)));
+    rows = rows.slice().sort((a, b) => { const x = a[pt.sort] ?? '', y = b[pt.sort] ?? ''; return (x > y ? 1 : x < y ? -1 : 0) * (pt.desc ? -1 : 1); });
+    box.textContent = '';
+    box.append(h('p', { class: 'hr-muted' }, `${rows.length} von ${pt.rows.length}`), h('table', { class: 'hr-tbl pt-tbl' },
+      h('thead', null, h('tr', null, ...COLS.map(([k, t]) => h('th', { class: 'pt-sort', onclick: () => { if (pt.sort === k) pt.desc = !pt.desc; else { pt.sort = k; pt.desc = false; } draw(); } }, t + (pt.sort === k ? (pt.desc ? ' ▼' : ' ▲') : ''))))),
+      h('tbody', null, ...rows.slice(0, 300).map(r => h('tr', { class: r.overdue ? 'pt-over' : r.deadline_critical ? 'pt-crit' : '', onclick: () => ptOpen(r), style: 'cursor:pointer' },
+        h('td', null, r.name), h('td', null, ptPill(r.status)), h('td', null, PT_SRC[r.source] || r.source), h('td', null, PT_Q[r.quality] || ''), h('td', null, PT_PROD[r.product]), h('td', null, r.zip || ''),
+        h('td', null, PT_DOCS[r.docs_status].replace('Unterlagen ', '')), h('td', null, r.may_call ? '✓' : '–'), h('td', null, r.next_due ? fmtDate(r.next_due) : ''), h('td', null, r.contract_end ? fmtDate(r.contract_end) : ''), h('td', null, fmtDate(r.created_at.slice(0, 10))))))));
+  };
+  q.addEventListener('input', () => { pt.q = q.value; draw(); });
+  fs.addEventListener('change', () => { pt.fs = fs.value; draw(); });
+  fsrc.addEventListener('change', () => { pt.fsrc = fsrc.value; draw(); });
+  draw();
+  return [h('div', { class: 'hr-row2' }, q, h('div', { class: 'hr-row2' }, fs, fsrc)), box, h('p', { class: 'hr-muted' }, 'Rot: Rückruf oder Wiedervorlage überfällig. Orange: Kündigungsfrist wird knapp.')];
+}
+
+/* ----- Manuell erfassen (z. B. Instagram-DM): Einwilligung nur, wenn die Person sie schriftlich gegeben hat ----- */
 function ptNewForm() {
   if (!pt.add) return h('div', { class: 'hr-act' }, h('button', { class: 'btn', type: 'button', onclick: () => { pt.add = true; renderLead(); } }, '+ Anfrage manuell erfassen (z. B. aus Instagram-DM oder WhatsApp)'));
   const f = {}, inp = (k, t, ph) => (f[k] = h('input', { type: t || 'text', maxlength: 200, placeholder: ph || '' }));
   inp('name', 'text', 'Name'); inp('phone', 'tel', 'Telefon'); inp('email', 'email', 'E-Mail'); inp('zip', 'text', 'PLZ'); inp('reel_id', 'text', 'Reel (optional)');
-  f.channel = h('select', null, ...['instagram_dm', 'whatsapp', 'facebook', 'email', 'telefon', 'manuell'].map(k => h('option', { value: k }, PT_CH[k])));
+  f.source = h('select', null, ...['powertown_instagram', 'powertown_facebook', 'whatsapp', 'empfehlung', 'eigen', 'manuell', 'sonstige'].map(k => h('option', { value: k }, PT_SRC[k])));
   f.product = h('select', null, ...Object.entries(PT_PROD).map(([k, t]) => h('option', { value: k, selected: k === 'beides' }, t)));
   f.pref = h('select', null, ...Object.entries(PT_PREF).map(([k, t]) => h('option', { value: k }, t)));
-  const ok = h('input', { type: 'checkbox' });
+  const ok = h('input', { type: 'checkbox' }), cb = {};
+  for (const k of ['telefon_beratung', 'whatsapp_kontakt', 'email_kontakt']) cb[k] = h('input', { type: 'checkbox' });
+  const proof = h('input', { type: 'text', maxlength: 300, placeholder: 'Nachweis, z. B. „Instagram-DM vom 29.11., 14:05: Bitte ruft mich an“' });
   return h('form', { class: 'hr-form', onsubmit: async ev => {
     ev.preventDefault();
     const v = k => leadTxt(f[k].value) || null;
     if (!v('name') || (!v('phone') && !v('email'))) { say('Name und Telefon oder E-Mail sind nötig.', true); return; }
     if (v('zip') && !/^\d{5}$/.test(v('zip'))) { say('PLZ bitte fünfstellig.', true); return; }
-    if (!ok.checked) { say('Bitte bestätigen, dass die Person selbst um Rückmeldung gebeten hat.', true); return; }
-    const now = new Date().toISOString(), key = (v('phone') || '').replace(/[^\d+]/g, '') || (v('email') || '').toLowerCase();
+    if (!ok.checked) { say('Bitte bestätigen, dass die Person sich selbst gemeldet hat.', true); return; }
+    const kinds = Object.keys(cb).filter(k => cb[k].checked);
+    if (kinds.length && proof.value.trim().length < 10) { say('Für eine Einwilligung bitte den Nachweis eintragen (wo und wann sie gegeben wurde).', true); return; }
+    const key = (v('phone') || '').replace(/[^\d+]/g, '') || (v('email') || '').toLowerCase();
     const dup = pt.rows.find(r => !PT_DONE.has(r.status) && r.dedupe_key && r.dedupe_key === key);
     if (dup && !confirm(`Es gibt schon eine offene Anfrage von ${dup.name}. Trotzdem neu anlegen?`)) return;
-    const ins = await sb.from('powertown_leads').insert({ name: v('name'), phone: v('phone'), email: v('email'), zip: v('zip'), reel_id: v('reel_id'), channel: f.channel.value, product: f.product.value, contact_pref: f.pref.value,
-      consent_contact: true, consent_contact_at: now, consent_source: 'manuell erfasst: Person hat sich selbst gemeldet (' + PT_CH[f.channel.value] + ')', dedupe_key: key || null }).select().single();
-    if (ins.error) { say('Speichern fehlgeschlagen: ' + ins.error.message, true); return; }
-    await sb.from('powertown_lead_events').insert({ lead_id: ins.data.id, kind: 'eingang', channel: f.channel.value, note: 'Manuell erfasst' });
-    pt.rows.unshift(ins.data); pt.add = false; say('Anfrage angelegt.'); renderLead();
-  } }, h('b', null, 'Anfrage manuell erfassen'), h('div', { class: 'hr-row2' }, h('label', null, 'Name', f.name), h('label', null, 'Kanal', f.channel)),
+    const ins = await sb.from('powertown_leads').insert({ name: v('name'), phone: v('phone'), email: v('email'), zip: v('zip'), reel_id: v('reel_id'), source: f.source.value, product: f.product.value, contact_pref: f.pref.value, dedupe_key: key || null }).select().single();
+    if (ins.error) { say('Speichern fehlgeschlagen: ' + ptErr(ins.error), true); return; }
+    await sb.from('powertown_lead_events').insert({ lead_id: ins.data.id, kind: 'eingang', channel: f.source.value, note: 'Manuell erfasst' });
+    for (const k of kinds) { const c = await sb.rpc('powertown_add_consent', { p_lead: ins.data.id, p_kind: k, p_method: 'schriftlich', p_text_version: 'manuell-' + today(), p_note: proof.value.trim() }); if (c.error) say('Einwilligung nicht gespeichert: ' + ptErr(c.error), true); }
+    pt.add = false; say('Anfrage angelegt.'); await ptLoad();
+  } }, h('b', null, 'Anfrage manuell erfassen'), h('div', { class: 'hr-row2' }, h('label', null, 'Name', f.name), h('label', null, 'Quelle', f.source)),
     h('div', { class: 'hr-row2' }, h('label', null, 'Telefon', f.phone), h('label', null, 'E-Mail', f.email)), h('div', { class: 'hr-row2' }, h('label', null, 'PLZ', f.zip), h('label', null, 'Reel', f.reel_id)),
     h('div', { class: 'hr-row2' }, h('label', null, 'Prüfen', f.product), h('label', null, 'Rückmeldung per', f.pref)),
     h('label', { class: 'ma-check' }, ok, 'Die Person hat sich selbst gemeldet und um Rückmeldung zu ihrem Tarif gebeten.'),
+    h('small', { class: 'hr-muted' }, 'Einwilligung nur ankreuzen, wenn sie schriftlich vorliegt (z. B. Nachricht). Ein mündliches Ja am Telefon zählt nicht.'),
+    h('div', { class: 'ld-checks' }, h('label', { class: 'ld-check' }, cb.telefon_beratung, 'Anruf'), h('label', { class: 'ld-check' }, cb.whatsapp_kontakt, 'WhatsApp'), h('label', { class: 'ld-check' }, cb.email_kontakt, 'E-Mail')),
+    h('label', null, 'Nachweis der Einwilligung', proof),
     h('div', { class: 'hr-act' }, h('button', { class: 'btn primary', type: 'submit' }, 'Anlegen'), h('button', { class: 'btn', type: 'button', onclick: () => { pt.add = false; renderLead(); } }, 'Abbrechen')));
 }
 
+/* ----- Auswertung: Zahlen aus der Datenbank (powertown_stats), Kosten Plan/Ist getrennt ----- */
+async function ptLoadStats() {
+  const to = today(), from = new Date(Date.now() - pt.range * 864e5).toISOString().slice(0, 10);
+  const [s, c] = await Promise.all([sb.rpc('powertown_stats', { p_from: from, p_to: to }), sb.from('powertown_costs').select('*').order('day', { ascending: false }).limit(200)]);
+  pt.stats = s.error ? { _err: ptErr(s.error) } : s.data; pt.costs = c.error ? [] : c.data; renderLead();
+}
 function ptStatsView() {
-  const cnt = key => { const m = {}; for (const r of pt.rows) { const k = (typeof key === 'function' ? key(r) : r[key]) || '–'; m[k] = m[k] || { n: 0, won: 0 }; m[k].n++; if (r.status === 'gewonnen') m[k].won++; } return Object.entries(m).sort((a, b) => b[1].n - a[1].n); };
-  const table = (title, rows, lab) => [h('h3', null, title), rows.length ? h('div', { class: 'hr-card' }, ...rows.map(([k, v]) => h('div', { class: 'ld-top' }, h('span', null, lab ? lab(k) : k), h('span', null, h('b', null, v.n), v.won ? ` · ${v.won} gewonnen` : '')))) : h('p', { class: 'hr-muted' }, 'Noch keine Daten.')];
-  const d30 = new Date(Date.now() - 30 * 864e5).toISOString();
-  return [h('p', { class: 'hr-muted' }, `${pt.rows.filter(r => r.created_at >= d30).length} Anfragen in den letzten 30 Tagen · ${pt.rows.length} insgesamt`),
-    ...table('Nach Eingangskanal', cnt('channel'), k => PT_CH[k] || k), ...table('Nach Reel', cnt('reel_id')), ...table('Nach Kampagne', cnt('utm_campaign')),
-    ...table('Nach Status', cnt('status'), k => ptSt(k)[1]), ...table('Nach Produkt', cnt('product'), k => PT_PROD[k] || k)];
+  const s = pt.stats, out = [];
+  const rng = h('select', { class: 'hr-sel', 'aria-label': 'Zeitraum' }, ...[[7, '7 Tage'], [30, '30 Tage'], [90, '90 Tage'], [365, '12 Monate']].map(([d, t]) => h('option', { value: d, selected: pt.range === d }, t)));
+  rng.addEventListener('change', () => { pt.range = +rng.value; ptLoadStats(); });
+  out.push(h('div', { class: 'hr-row2' }, h('label', null, 'Zeitraum', rng), h('span')));
+  if (!s) return [...out, h('p', { class: 'hr-muted' }, 'Lade Zahlen …')];
+  if (s._err) return [...out, h('p', { class: 'hr-muted' }, 'Zahlen nicht verfügbar: ' + s._err)];
+  const kv = (t, v) => h('div', { class: 'ld-top' }, h('span', null, t), h('b', null, v ?? '–'));
+  out.push(h('h3', null, 'Pipeline'), h('div', { class: 'hr-card' }, kv('Neue Anfragen', s.neue_anfragen), kv('Bestätigung offen', s.doi_offen), kv('Abrechnung fehlt', s.abrechnung_fehlt), kv('Beratungsbereit', s.beratungsbereit),
+      kv('Rückrufe geplant', s.rueckrufe_geplant), kv('Rückrufe überfällig', s.rueckrufe_ueberfaellig), kv('Beratungen', s.beratungen), kv('Ø Beratungsdauer (Min.)', s.beratungsdauer_min_schnitt)),
+    h('h3', null, 'Abschlüsse'), h('div', { class: 'hr-card' }, kv('Strom', s.abschluesse_strom), kv('Gas', s.abschluesse_gas), kv('Strom + Gas', s.abschluesse_beides),
+      kv('Abschlussquote', s.abschlussquote_pct != null ? s.abschlussquote_pct + ' %' : null), kv('Stornoquote', s.stornoquote_pct != null ? s.stornoquote_pct + ' %' : null), kv('Ø Ersparnis Kunde', ptEur(s.ersparnis_eur_schnitt)),
+      ...Object.entries(s.nach_partner || {}).map(([k, v]) => kv('Über ' + (PT_PARTNER[k] || k), v))),
+    h('h3', null, 'Wirtschaftlichkeit (Ist)'), h('div', { class: 'hr-card' }, kv('Provision erhalten', ptEur(s.provision_eur)), kv('Provision erwartet', ptEur(s.provision_erwartet_eur)), kv('Kosten (Ist)', ptEur(s.kosten_ist_eur)),
+      kv('Kosten pro Lead', ptEur(s.kosten_pro_lead)), kv('Kosten pro qualifiziertem Lead', ptEur(s.kosten_pro_qualifiziertem_lead)), kv('Kosten pro Abschluss', ptEur(s.kosten_pro_abschluss)), kv('Deckungsbeitrag', ptEur(s.deckungsbeitrag_eur))),
+    h('p', { class: 'hr-muted' }, 'Planannahmen (' + ptEur(s.kosten_plan_eur) + ' im Zeitraum) fließen nicht in die Ist-Werte ein.'));
+  const day = h('input', { type: 'date', value: today() }), cat = h('select', null, ...['marketing', 'technik', 'arbeitszeit', 'sonstiges'].map(k => h('option', { value: k }, k[0].toUpperCase() + k.slice(1))));
+  const amt = h('input', { type: 'text', inputmode: 'decimal', placeholder: 'Betrag in €' }), plan = h('input', { type: 'checkbox' }), note = h('input', { type: 'text', maxlength: 200, placeholder: 'Notiz' });
+  out.push(h('h3', null, 'Kosten erfassen'), h('form', { class: 'hr-form', onsubmit: async ev => {
+    ev.preventDefault(); const a = hrNum(amt.value);
+    if (!(a >= 0)) { say('Bitte einen Betrag eintragen.', true); return; }
+    const r = await sb.from('powertown_costs').insert({ day: day.value, category: cat.value, amount_eur: a, is_plan: plan.checked, note: note.value.trim() || null });
+    if (r.error) { say('Speichern fehlgeschlagen: ' + ptErr(r.error), true); return; }
+    say('Gespeichert.'); ptLoadStats();
+  } }, h('div', { class: 'hr-row2' }, h('label', null, 'Datum', day), h('label', null, 'Art', cat)), h('div', { class: 'hr-row2' }, h('label', null, 'Betrag', amt), h('label', null, 'Notiz', note)),
+    h('label', { class: 'ma-check' }, plan, 'Nur Planwert (keine echte Ausgabe)'), h('div', { class: 'hr-act' }, h('button', { class: 'btn primary', type: 'submit' }, 'Kosten speichern'))));
+  for (const c of pt.costs.slice(0, 30)) out.push(h('div', { class: 'hr-card' }, h('div', { class: 'ld-top' }, h('span', null, fmtDate(c.day) + ' · ' + c.category + (c.is_plan ? ' · Plan' : '') + (c.note ? ' · ' + c.note : '')), h('b', null, ptEur(c.amount_eur)))));
+  const cnt = key => { const m = {}; for (const r of pt.rows) { const k = r[key] || '–'; m[k] = m[k] || { n: 0, won: 0 }; m[k].n++; if (r.status === 'abgeschlossen') m[k].won++; } return Object.entries(m).sort((a, b) => b[1].n - a[1].n); };
+  const table = (title, rows, lab) => [h('h3', null, title), rows.length ? h('div', { class: 'hr-card' }, ...rows.map(([k, v]) => h('div', { class: 'ld-top' }, h('span', null, lab ? lab(k) : k), h('span', null, h('b', null, v.n), v.won ? ` · ${v.won} abgeschlossen` : '')))) : h('p', { class: 'hr-muted' }, 'Noch keine Daten.')];
+  out.push(...table('Nach Quelle (alle Leads)', cnt('source'), k => PT_SRC[k] || k), ...table('Nach Reel', cnt('reel_id')), ...table('Nach Kampagne', cnt('utm_campaign')), ...table('Nach Qualität', cnt('quality'), k => PT_Q[k] || k));
+  return out;
 }
 
+/* ----- Einstellungen ----- */
 async function ptSaveSet(patch) {
   const u = await sb.from('powertown_settings').update({ ...patch, updated_at: new Date().toISOString() }).eq('id', 1).select().single();
-  if (u.error) { say('Speichern fehlgeschlagen: ' + u.error.message, true); return false; }
+  if (u.error) { say('Speichern fehlgeschlagen: ' + ptErr(u.error), true); return false; }
   pt.set = u.data; say('Gespeichert.'); renderLead(); return true;
 }
+async function ptPlanNotes() { const r = await sb.rpc('powertown_plan_notifications'); if (r.error) say('Fehlgeschlagen: ' + ptErr(r.error), true); else { say(r.data + ' neue Hinweise.'); ptLoad(); } }
+async function ptNoteDone(n) { const r = await sb.from('powertown_notifications').update({ sent_at: new Date().toISOString() }).eq('id', n.id); if (r.error) say('Fehlgeschlagen: ' + ptErr(r.error), true); else { pt.notes = pt.notes.filter(x => x.id !== n.id); renderLead(); } }
 function ptSettings() {
   const s = pt.set || {};
-  const out = [h('h3', null, 'Veröffentlichung (Meta) – Not-Aus'),
+  const out = [h('h3', null, 'Zuständigkeit'),
+    h('div', { class: 'hr-card' }, h('span', null, s.owner_id ? (s.owner_id === me.id ? h('b', null, 'Neue Powertown-Leads gehen an dich.') : 'Neue Leads gehen an einen anderen Admin.') : h('b', { class: 'hr-neg' }, 'Noch kein Standard-Zuständiger eingetragen.')),
+      h('small', { class: 'hr-muted' }, 'Zuständig kann nur ein Admin (Geschäftsführer) sein. Eine Verteilung an Vertreter ist in der Datenbank gesperrt.'),
+      s.owner_id !== me.id ? h('div', { class: 'hr-act' }, h('button', { class: 'btn', type: 'button', onclick: () => ptSaveSet({ owner_id: me.id }) }, 'Ich bin zuständig')) : null),
+    h('h3', null, 'Einwilligungen'),
+    h('div', { class: 'hr-card' }, h('span', null, s.phone_requires_doi ? h('b', null, 'Anruf erst nach bestätigter Anfrage (Double-Opt-in).') : h('b', { class: 'hr-neg' }, 'Anruf auch ohne bestätigte Anfrage erlaubt.')),
+      h('small', { class: 'hr-muted' }, `Einwilligungen gelten ${s.consent_valid_days || 365} Tage ab Erteilung. Bestätigungslinks ${s.doi_valid_days || 7} Tage, Upload-Links ${s.upload_valid_days || 7} Tage. Änderungen nur nach juristischer Prüfung.`),
+      h('div', { class: 'hr-act' }, h('button', { class: 'btn', type: 'button', onclick: () => { if (s.phone_requires_doi ? confirm('Wirklich Anrufe auch ohne bestätigte Anfrage erlauben? Nur nach juristischer Freigabe.') : true) ptSaveSet({ phone_requires_doi: !s.phone_requires_doi }); } }, s.phone_requires_doi ? 'Bestätigungspflicht aufheben' : 'Bestätigungspflicht einschalten'))),
+    h('h3', null, 'Veröffentlichung (Meta) – Not-Aus'),
     h('div', { class: 'hr-card' }, h('span', null, s.publishing_enabled ? h('b', { class: 'hr-pos' }, 'AN – freigegebene Inhalte dürfen veröffentlicht werden.') : h('b', null, 'AUS – es wird nichts veröffentlicht.')),
       h('small', { class: 'hr-muted' }, 'Gilt für jede automatische Veröffentlichung auf Instagram/Facebook. Bei Warnungen von Meta sofort ausschalten. Nach einer Kontosperre wird nicht automatisch wieder eingeschaltet.'),
       s.publishing_note ? h('small', null, 'Hinweis: ' + s.publishing_note) : null,
@@ -2781,38 +2936,229 @@ function ptSettings() {
       h('small', { class: 'hr-muted' }, 'Es gibt keine automatische Weitergabe an Vertreter oder Verteiler. Erst einschalten, wenn Empfänger und Rechtsgrundlage geprüft sind.'),
       h('div', { class: 'hr-act' }, h('button', { class: 'btn', type: 'button', onclick: () => { if (s.export_enabled || confirm('Einzel-Export freischalten? Empfänger und Rechtsgrundlage müssen geprüft sein.')) ptSaveSet({ export_enabled: !s.export_enabled }); } }, s.export_enabled ? 'Export wieder sperren' : 'Einzel-Export freischalten'))),
     h('h3', null, 'Löschfrist'),
-    h('div', { class: 'hr-card' }, h('span', null, `Neue Anfragen werden nach ${s.retention_days || 365} Tagen gelöscht (außer laufende Vorgänge).`),
-      h('div', { class: 'hr-act' }, h('button', { class: 'btn', type: 'button', onclick: async () => { const r = await sb.rpc('powertown_purge'); if (r.error) say('Fehlgeschlagen: ' + r.error.message, true); else { say(r.data + ' abgelaufene Leads gelöscht.'); ptLoad(); } } }, 'Abgelaufene jetzt löschen'))),
+    h('div', { class: 'hr-card' }, h('span', null, `Anfragen werden nach ${s.retention_days || 365} Tagen gelöscht (außer laufende Vorgänge). Einwilligungsnachweise bleiben 5 Jahre.`),
+      h('div', { class: 'hr-act' }, h('button', { class: 'btn', type: 'button', onclick: async () => { const r = await sb.rpc('powertown_purge'); if (r.error) say('Fehlgeschlagen: ' + ptErr(r.error), true); else { say(r.data + ' abgelaufene Leads gelöscht.'); ptLoad(); } } }, 'Abgelaufene jetzt löschen'))),
     h('h3', null, 'Protokoll externer Aktionen'), h('div', { class: 'hr-act' }, h('button', { class: 'btn', type: 'button', onclick: ptLoadLog }, 'Protokoll laden'))];
   for (const a of pt.log) out.push(h('div', { class: 'hr-card' }, h('span', null, h('b', null, a.kind), ' · ', a.status, ' · ', new Date(a.created_at).toLocaleString('de-DE')), a.account ? h('small', null, a.account + (a.target ? ' · ' + a.target : '')) : null, a.detail ? h('small', { class: 'hr-muted' }, a.detail) : null));
   return out;
 }
 async function ptLoadLog() { const r = await sb.from('powertown_action_log').select('*').order('created_at', { ascending: false }).limit(100); if (r.error) { say('Protokoll konnte nicht geladen werden.', true); return; } pt.log = r.data; if (!r.data.length) say('Noch keine externen Aktionen protokolliert.'); renderLead(); }
 
-function ptOpen(r) { pt.sel = r.id; pt.ev = []; pt.exp = false; renderLead(); $('leadBody').scrollTop = 0; ptEvents(r.id); }
-async function ptEvents(id) { const r = await sb.from('powertown_lead_events').select('*').eq('lead_id', id).order('created_at', { ascending: false }); if (pt.sel === id) { pt.ev = r.error ? [] : r.data; renderLead(); } }
+/* ----- Detailansicht ----- */
+function ptOpen(r) { pt.sel = r.id; Object.assign(pt, { ev: [], cons: [], docs: [], appr: [], ctr: [], exp: false, form: '', link: null }); renderLead(); $('leadBody').scrollTop = 0; ptLoadDetail(r.id); }
+async function ptLoadDetail(id) {
+  const [e, c, d, a, k] = await Promise.all([
+    sb.from('powertown_lead_events').select('*').eq('lead_id', id).order('created_at', { ascending: false }),
+    sb.from('powertown_consents').select('*').eq('lead_id', id).order('granted_at', { ascending: false }),
+    sb.from('powertown_documents').select('*').eq('lead_id', id).order('created_at', { ascending: false }),
+    sb.from('wm_switch_approvals').select('id,ref,created_at,tariff,text_version,talk_at,talk_mode,talk_note,link_expires_at,confirmed_at,confirm_method,valid_until,revoked_at,revoked_via,used_at').eq('lead_id', id).order('created_at', { ascending: false }),
+    sb.from('powertown_contracts').select('*').eq('lead_id', id).order('created_at', { ascending: false })]);
+  if (pt.sel !== id) return;
+  pt.ev = e.error ? [] : e.data; pt.cons = c.error ? [] : c.data; pt.docs = d.error ? [] : d.data; pt.appr = a.error ? [] : a.data; pt.ctr = k.error ? [] : k.data; renderLead();
+}
 async function ptUpdate(r, patch, evt) {
-  const prev = r.status;
-  const u = await sb.from('powertown_leads').update({ ...patch, updated_at: new Date().toISOString() }).eq('id', r.id).select().single();
-  if (u.error) { say('Speichern fehlgeschlagen: ' + u.error.message, true); return false; }
-  if (patch.status && patch.status !== prev) evt = evt || { kind: 'status', status: patch.status, note: ptSt(prev)[1] + ' → ' + ptSt(patch.status)[1] };
-  Object.assign(r, u.data);
-  if (evt) { const e = await sb.from('powertown_lead_events').insert({ lead_id: r.id, ...evt }).select().single(); if (!e.error) pt.ev.unshift(e.data); }
+  const u = await sb.from('powertown_leads').update(patch).eq('id', r.id).select().single();
+  if (u.error) { say(ptErr(u.error), true); return false; }   // z. B. „Bereit zur Beratung erst …“ – Meldung kommt aus der Datenbank
+  Object.assign(r, u.data); await ptReload(r);
+  if (evt) { const e = await sb.from('powertown_lead_events').insert({ lead_id: r.id, ...evt }); if (e.error) say(ptErr(e.error), true); }
+  if (pt.sel === r.id) ptLoadDetail(r.id);
   return true;
 }
-function ptContactForm(r) {
-  const ch = h('select', null, ...Object.entries(PT_PREF).map(([k, t]) => h('option', { value: k, selected: r.contact_pref === k }, t)));
-  const res = h('select', null, ...PT_ST.filter(x => x[0] !== 'neu').map(([k, t]) => h('option', { value: k, selected: k === (r.status === 'neu' ? 'kontaktieren' : r.status) }, t)));
-  const note = h('textarea', { rows: 3, maxlength: 2000, placeholder: 'Was wurde besprochen? (z. B. Rechnung folgt per Mail, Rückruf Dienstag)' });
-  const next = h('input', { type: 'date', value: r.next_due || '' }), act = h('input', { type: 'text', maxlength: 200, value: r.next_action || '', placeholder: 'Nächster Schritt' });
+const ptBtn = (txt, fn, cls) => h('button', { class: 'btn' + (cls ? ' ' + cls : ''), type: 'button', onclick: fn }, txt);
+const ptCopy = async (txt, ok) => { try { await navigator.clipboard.writeText(txt); say(ok || 'In die Zwischenablage kopiert.'); } catch (x) { prompt('Bitte kopieren:', txt); } };
+
+function ptNextForm(r) { // Status, Qualität, Rückruf, Wiedervorlage
+  const st = h('select', null, ...PT_ST.map(([k, t]) => h('option', { value: k, selected: r.status === k }, t)));
+  const q = h('select', null, ...Object.entries(PT_Q).map(([k, t]) => h('option', { value: k, selected: r.quality === k }, t)));
+  const cb = h('input', { type: 'datetime-local', value: r.callback_at ? new Date(new Date(r.callback_at).getTime() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 16) : '' });
+  const nd = h('input', { type: 'date', value: r.next_due || '' }), act = h('input', { type: 'text', maxlength: 200, value: r.next_action || '', placeholder: 'Nächster Schritt' });
   return h('form', { class: 'hr-form', onsubmit: async ev => {
     ev.preventDefault();
-    const st = res.value, done = PT_DONE.has(st);
-    const ok = await ptUpdate(r, { status: st, last_contact: new Date().toISOString(), contact_count: (r.contact_count || 0) + 1, next_due: done ? null : (next.value || null), next_action: done ? null : (act.value.trim() || null) },
-      { kind: 'kontakt', channel: ch.value, status: st, note: note.value.trim() || null });
-    if (ok) { say('Kontakt gespeichert.'); renderLead(); }
-  } }, h('b', null, 'Kontakt dokumentieren'), h('div', { class: 'hr-row2' }, h('label', null, 'Kanal', ch), h('label', null, 'Neuer Status', res)), h('label', null, 'Notiz', note),
-    h('div', { class: 'hr-row2' }, h('label', null, 'Wiedervorlage', next), h('label', null, 'Nächster Schritt', act)), h('div', { class: 'hr-act' }, h('button', { class: 'btn primary', type: 'submit' }, 'Speichern')));
+    const done = PT_DONE.has(st.value);
+    if (await ptUpdate(r, { status: st.value, quality: q.value, callback_at: done || !cb.value ? null : new Date(cb.value).toISOString(), next_due: done ? null : (nd.value || null), next_action: done ? null : (act.value.trim() || null) })) { say('Gespeichert.'); renderLead(); }
+  } }, h('b', null, 'Stand und nächster Schritt'), h('div', { class: 'hr-row2' }, h('label', null, 'Status', st), h('label', null, 'Qualität', q)),
+    h('div', { class: 'hr-row2' }, h('label', null, 'Rückruf am', cb), h('label', null, 'Wiedervorlage', nd)), h('label', null, 'Nächster Schritt', act),
+    h('small', { class: 'hr-muted' }, '„Bereit zur Beratung“ und „Abgeschlossen“ prüft die Datenbank: bestätigte Anfrage, vollständige Unterlagen, gültige Einwilligung bzw. bestätigte Wechselfreigabe.'),
+    h('div', { class: 'hr-act' }, h('button', { class: 'btn primary', type: 'submit' }, 'Speichern')));
+}
+function ptContactForm(r) { // Kontakt nur mit gültiger Einwilligung – die Datenbank lehnt sonst ab
+  const allowed = Object.entries(PT_PREF).filter(([k]) => r['may_' + (k === 'telefon' ? 'call' : k)]);
+  if (!allowed.length) return h('div', { class: 'hr-card' }, h('b', null, 'Kontakt dokumentieren'), h('small', { class: 'hr-neg' }, 'Für keinen Kontaktweg liegt eine gültige Einwilligung vor' + (pt.set && pt.set.phone_requires_doi && !r.doi_confirmed_at ? ' (Anruf erst nach bestätigter Anfrage)' : '') + '. Bitte nicht anrufen oder anschreiben.'));
+  const ch = h('select', null, ...allowed.map(([k, t]) => h('option', { value: k, selected: r.contact_pref === k }, t)));
+  const kind = h('select', null, h('option', { value: 'kontakt' }, 'Kontakt / Versuch'), h('option', { value: 'beratung' }, 'Beratungsgespräch'));
+  const min = h('input', { type: 'number', min: 0, max: 600, placeholder: 'Minuten' });
+  const note = h('textarea', { rows: 3, maxlength: 2000, placeholder: 'Was wurde besprochen? (z. B. Rechnung folgt per Mail, Rückruf Dienstag)' });
+  return h('form', { class: 'hr-form', onsubmit: async ev => {
+    ev.preventDefault();
+    const e = await sb.from('powertown_lead_events').insert({ lead_id: r.id, kind: 'kontakt', channel: ch.value, note: (kind.value === 'beratung' ? 'Beratung: ' : '') + (note.value.trim() || '') || null });
+    if (e.error) { say(ptErr(e.error), true); return; }
+    if (kind.value === 'beratung') await sb.from('powertown_lead_events').insert({ lead_id: r.id, kind: 'beratung', channel: ch.value, note: note.value.trim() || null });
+    const patch = {}; if (min.value) patch.consult_minutes = (r.consult_minutes || 0) + (+min.value);
+    if (['neu', 'bereit_beratung', 'rueckruf_geplant'].includes(r.status)) patch.status = 'kontaktiert';
+    if (Object.keys(patch).length) await ptUpdate(r, patch); else { await ptReload(r); ptLoadDetail(r.id); }
+    say('Kontakt gespeichert.'); renderLead();
+  } }, h('b', null, 'Kontakt dokumentieren'), h('div', { class: 'hr-row2' }, h('label', null, 'Weg', ch), h('label', null, 'Art', kind)), h('label', null, 'Dauer', min), h('label', null, 'Notiz', note),
+    h('div', { class: 'hr-act' }, h('button', { class: 'btn primary', type: 'submit' }, 'Speichern')));
+}
+function ptDoiBox(r) {
+  if (r.doi_confirmed_at) return h('div', { class: 'hr-card' }, h('span', null, h('b', { class: 'hr-pos' }, '✓ Anfrage bestätigt'), ' am ' + ptTs(r.doi_confirmed_at)));
+  return h('div', { class: 'hr-card' }, h('b', null, 'Anfrage noch nicht bestätigt (Double-Opt-in)'),
+    h('small', { class: 'hr-muted' }, r.doi_sent_at ? 'Link erstellt am ' + ptTs(r.doi_sent_at) + ', gültig bis ' + ptTs(r.doi_expires_at) + '.' : 'Noch kein Bestätigungslink erstellt.'),
+    pt.link && pt.link.kind === 'doi' ? h('small', null, 'Link (nur jetzt sichtbar): ', h('code', null, pt.link.url)) : null,
+    h('div', { class: 'hr-act' }, ptBtn(r.doi_sent_at ? 'Neuen Bestätigungslink erzeugen' : 'Bestätigungslink erzeugen', async () => {
+      const t = await sb.rpc('powertown_issue_doi', { p_lead: r.id });
+      if (t.error) { say(ptErr(t.error), true); return; }
+      pt.link = { kind: 'doi', url: ptUrl('bestaetigen.html', t.data) }; await ptReload(r); ptCopy(pt.link.url, 'Bestätigungslink kopiert. Bitte per E-Mail an den Kunden senden.'); renderLead();
+    })), h('small', { class: 'hr-muted' }, 'Der Link wird nur einmal angezeigt; gespeichert wird nur ein Prüfwert. Automatischer Versand per E-Mail folgt.'));
+}
+function ptConsentBox(r) {
+  const out = [h('h3', null, `Einwilligungen (${pt.cons.length})`)];
+  if (!pt.cons.length) out.push(h('p', { class: 'hr-muted' }, 'Keine Einwilligungen gespeichert.'));
+  for (const c of pt.cons) out.push(h('div', { class: 'hr-card' + (c.revoked_at ? ' pt-off' : '') },
+    h('div', { class: 'ld-top' }, h('b', null, PT_CONS[c.kind] || c.kind), c.revoked_at ? h('span', { class: 'hr-neg' }, 'widerrufen ' + ptTs(c.revoked_at)) : c.confirmed_at ? h('span', { class: 'hr-pos' }, 'bestätigt') : h('span', { class: 'hr-muted' }, 'unbestätigt')),
+    h('small', { class: 'hr-muted' }, ['Erteilt ' + ptTs(c.granted_at), c.method, 'Fassung ' + c.text_version, c.confirmed_at && 'bestätigt ' + ptTs(c.confirmed_at), c.last_used_at && 'zuletzt verwendet ' + ptTs(c.last_used_at), c.revoked_via && 'über ' + c.revoked_via].filter(Boolean).join(' · ')),
+    c.evidence && c.evidence.note ? h('small', null, 'Nachweis: ' + c.evidence.note) : null,
+    !c.revoked_at && c.kind !== 'datenschutz_kenntnis' ? h('div', { class: 'hr-act' }, ptBtn('Widerruf eintragen', async () => {
+      const via = prompt('Wie hat der Kunde widerrufen? (z. B. Anruf am …, E-Mail vom …)', ''); if (via == null) return;
+      const x = await sb.rpc('powertown_revoke_consent', { p_consent: c.id, p_via: via || 'unbekannt' }); if (x.error) { say(ptErr(x.error), true); return; }
+      say('Widerruf gespeichert. Kontakt auf diesem Weg ist ab sofort gesperrt.'); await ptReload(r); ptLoadDetail(r.id);
+    }, 'danger')) : null));
+  return out;
+}
+function ptDocsBox(r) {
+  const out = [h('h3', null, `Unterlagen (${pt.docs.length})`)];
+  const ds = h('select', null, ...Object.entries(PT_DOCS).map(([k, t]) => h('option', { value: k, selected: r.docs_status === k }, t)));
+  ds.addEventListener('change', async () => { if (await ptUpdate(r, { docs_status: ds.value })) { say('Gespeichert.'); renderLead(); } });
+  out.push(h('div', { class: 'hr-card' }, h('label', null, 'Stand der Unterlagen', ds),
+    pt.link && pt.link.kind === 'upload' ? h('small', null, 'Upload-Link (nur jetzt sichtbar): ', h('code', null, pt.link.url)) : null,
+    h('div', { class: 'hr-act' }, ptBtn('Upload-Link erzeugen', async () => {
+      if (!confirm('Upload-Link erzeugen? Ältere offene Links dieses Kunden werden dabei ungültig.')) return;
+      const t = await sb.rpc('powertown_create_upload_link', { p_lead: r.id }); if (t.error) { say(ptErr(t.error), true); return; }
+      pt.link = { kind: 'upload', url: ptUrl('upload.html', t.data) }; ptCopy(pt.link.url, 'Upload-Link kopiert (7 Tage gültig).'); renderLead();
+    })), h('small', { class: 'hr-muted' }, 'Nur PDF, JPG, PNG, HEIC bis 15 MB. Hinweis: Die Upload-Seite für Kunden ist noch nicht online.')));
+  for (const d of pt.docs) out.push(h('div', { class: 'hr-card' }, h('div', { class: 'ld-top' }, h('span', null, d.kind + ' · ' + d.mime.replace('application/', '').replace('image/', '') + ' · ' + Math.round(d.size_bytes / 1024) + ' KB · ' + ptTs(d.created_at)),
+    h('span', { class: d.scan_status === 'sauber' ? 'hr-pos' : d.scan_status === 'verdaechtig' ? 'hr-neg' : 'hr-muted' }, d.scan_status === 'ausstehend' ? 'ungeprüft' : d.scan_status)),
+    h('div', { class: 'hr-act' }, ptBtn('Öffnen', async () => {
+      if (d.scan_status === 'verdaechtig') { say('Datei ist als verdächtig markiert und wird nicht geöffnet.', true); return; }
+      if (d.scan_status === 'ausstehend' && !confirm('Die Datei ist noch nicht auf Schadsoftware geprüft. Trotzdem öffnen?')) return;
+      const u = await sb.storage.from('powertown-belege').createSignedUrl(d.storage_path, 60); if (u.error) { say(ptErr(u.error), true); return; } window.open(u.data.signedUrl, '_blank', 'noopener');
+    }))));
+  return out;
+}
+function ptApprovalBox(r) {
+  const out = [h('h3', null, `Wechselfreigaben (${pt.appr.length})`)];
+  for (const a of pt.appr) {
+    const state = a.revoked_at ? h('span', { class: 'hr-neg' }, 'widerrufen') : a.used_at ? h('span', { class: 'hr-pos' }, 'genutzt ' + ptTs(a.used_at)) : a.confirmed_at ? h('span', { class: 'hr-pos' }, 'bestätigt (' + (a.confirm_method === 'unterschrift' ? 'Unterschrift' : 'Link') + ')') : h('span', { class: 'hr-muted' }, 'wartet auf Kunde');
+    const t = a.tariff || {};
+    out.push(h('div', { class: 'hr-card' + (a.revoked_at ? ' pt-off' : '') }, h('div', { class: 'ld-top' }, h('b', null, (t.provider || '') + ' – ' + (t.name || '')), state),
+      h('small', null, [t.commodity && PT_PROD[t.commodity], t.ap_ct && 'AP ' + t.ap_ct + ' ct/kWh', t.gp_eur && 'GP ' + t.gp_eur + ' €/Monat', t.bonus_eur && 'Bonus ' + t.bonus_eur + ' €', t.laufzeit && 'Laufzeit ' + t.laufzeit + ' Mon.', t.garantie && 'Preisgarantie ' + t.garantie + ' Mon.', t.jahreskosten && 'ca. ' + ptEur(t.jahreskosten) + '/Jahr'].filter(Boolean).join(' · ')),
+      h('small', { class: 'hr-muted' }, 'Ref ' + a.ref + ' · Gespräch ' + ptTs(a.talk_at) + ' (' + a.talk_mode + ') · Fassung ' + a.text_version + (a.valid_until ? ' · gültig bis ' + ptTs(a.valid_until) : '')),
+      h('small', null, a.talk_note),
+      !a.revoked_at && !a.used_at ? h('div', { class: 'hr-act' },
+        !a.confirmed_at ? ptBtn('Unterschrift vor Ort', () => { pt.form = 'sign:' + a.id; renderLead(); }) : null,
+        ptBtn('Widerruf eintragen', async () => { const via = prompt('Wie wurde widerrufen?', ''); if (via == null) return; const x = await sb.rpc('wm_approval_revoke', { p_token: null, p_id: a.id, p_via: via || 'P² (eingetragen)' }); if (x.error) { say(ptErr(x.error), true); return; } say('Freigabe widerrufen.'); ptLoadDetail(r.id); }, 'danger')) : null,
+      pt.link && pt.link.kind === 'appr' && pt.link.id === a.id ? h('small', null, 'Bestätigungslink (nur jetzt sichtbar): ', h('code', null, pt.link.url)) : null,
+      pt.form === 'sign:' + a.id ? ptSignPad(r, a) : null));
+  }
+  if (pt.form !== 'appr') out.push(h('div', { class: 'hr-act' }, ptBtn('+ Wechselfreigabe nach Gespräch anlegen', () => { pt.form = 'appr'; renderLead(); })));
+  else out.push(ptApprovalForm(r));
+  return out;
+}
+function ptApprovalForm(r) {
+  const f = {}, inp = (k, ph, extra) => (f[k] = h('input', { type: 'text', maxlength: 120, placeholder: ph || '', ...(extra || {}) }));
+  inp('provider', 'Versorger, z. B. LichtBlick'); inp('name', 'Tarifname'); inp('ap_ct', 'ct/kWh', { inputmode: 'decimal' }); inp('gp_eur', '€/Monat', { inputmode: 'decimal' }); inp('bonus_eur', '€', { inputmode: 'decimal' });
+  inp('laufzeit', 'Monate', { inputmode: 'numeric' }); inp('garantie', 'Monate', { inputmode: 'numeric' }); inp('jahreskosten', '€ pro Jahr', { inputmode: 'decimal' }); inp('quelle', 'z. B. 4Motions-Portal, Stand heute');
+  f.commodity = h('select', null, h('option', { value: 'strom' }, 'Strom'), h('option', { value: 'gas' }, 'Gas'));
+  f.partner = h('select', null, ...Object.entries(PT_PARTNER).map(([k, t]) => h('option', { value: k }, t)));
+  f.mode = h('select', null, h('option', { value: 'telefon' }, 'Telefon'), h('option', { value: 'vor_ort' }, 'Vor Ort'), h('option', { value: 'video' }, 'Video'));
+  f.at = h('input', { type: 'datetime-local', value: new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 16) });
+  f.note = h('textarea', { rows: 3, maxlength: 2000, placeholder: 'Was wurde besprochen? Welche Tarife verglichen? Warum dieser Tarif? (mind. 10 Zeichen)' });
+  return h('form', { class: 'hr-form', onsubmit: async ev => {
+    ev.preventDefault();
+    const v = k => f[k].value.trim(), n = k => v(k) ? hrNum(v(k)) : null;
+    if (!v('provider') || !v('name')) { say('Versorger und Tarifname sind Pflicht.', true); return; }
+    const tariff = { provider: v('provider'), name: v('name'), commodity: f.commodity.value, partner: f.partner.value, ap_ct: n('ap_ct'), gp_eur: n('gp_eur'), bonus_eur: n('bonus_eur'), laufzeit: n('laufzeit'), garantie: n('garantie'), jahreskosten: n('jahreskosten'), quelle: v('quelle') || null, stand: today() };
+    if (!confirm(`Freigabe für ${tariff.provider} – ${tariff.name} anlegen? Der Kunde muss sie anschließend selbst bestätigen (Link oder Unterschrift).`)) return;
+    const x = await sb.rpc('wm_approval_create', { p_order: null, p_lead: r.id, p_tariff: tariff, p_talk_at: new Date(f.at.value).toISOString(), p_talk_mode: f.mode.value, p_talk_note: v('note'), p_text_version: PT_TEXT_VERSION, p_text_sha256: null });
+    if (x.error) { say(ptErr(x.error), true); return; }
+    pt.form = ''; pt.link = { kind: 'appr', id: x.data.id, url: ptUrl('freigabe.html', x.data.token) };
+    ptCopy(pt.link.url, 'Freigabe angelegt. Bestätigungslink kopiert (7 Tage gültig) – oder vor Ort unterschreiben lassen.'); ptLoadDetail(r.id);
+  } }, h('b', null, 'Wechselfreigabe nach dem Gespräch'), h('small', { class: 'hr-neg' }, 'Text des Wechselauftrags ist noch ein Entwurf – erst nach juristischer Freigabe mit echten Kunden verwenden.'),
+    h('div', { class: 'hr-row2' }, h('label', null, 'Versorger', f.provider), h('label', null, 'Tarif', f.name)), h('div', { class: 'hr-row2' }, h('label', null, 'Sparte', f.commodity), h('label', null, 'Über Portal', f.partner)),
+    h('div', { class: 'hr-row2' }, h('label', null, 'Arbeitspreis', f.ap_ct), h('label', null, 'Grundpreis', f.gp_eur)), h('div', { class: 'hr-row2' }, h('label', null, 'Bonus', f.bonus_eur), h('label', null, 'Jahreskosten', f.jahreskosten)),
+    h('div', { class: 'hr-row2' }, h('label', null, 'Laufzeit', f.laufzeit), h('label', null, 'Preisgarantie', f.garantie)), h('label', null, 'Quelle der Preise', f.quelle),
+    h('div', { class: 'hr-row2' }, h('label', null, 'Gespräch am', f.at), h('label', null, 'Art', f.mode)), h('label', null, 'Gesprächsnotiz', f.note),
+    h('div', { class: 'hr-act' }, h('button', { class: 'btn primary', type: 'submit' }, 'Freigabe anlegen'), ptBtn('Abbrechen', () => { pt.form = ''; renderLead(); })));
+}
+function ptSignPad(r, a) {
+  const cv = h('canvas', { width: 600, height: 180, class: 'pt-sign', 'aria-label': 'Unterschriftsfeld' }), ctx = cv.getContext('2d'); let down = false, drawn = 0;
+  ctx.lineWidth = 2.5; ctx.lineCap = 'round'; ctx.strokeStyle = '#111'; ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, cv.width, cv.height);
+  const pos = ev => { const b = cv.getBoundingClientRect(); return [(ev.clientX - b.left) * cv.width / b.width, (ev.clientY - b.top) * cv.height / b.height]; };
+  cv.addEventListener('pointerdown', ev => { down = true; cv.setPointerCapture(ev.pointerId); ctx.beginPath(); ctx.moveTo(...pos(ev)); });
+  cv.addEventListener('pointermove', ev => { if (!down) return; ctx.lineTo(...pos(ev)); ctx.stroke(); drawn++; });
+  cv.addEventListener('pointerup', () => { down = false; });
+  const t = a.tariff || {};
+  return h('div', { class: 'hr-form' }, h('b', null, 'Kunde bestätigt: ' + (t.provider || '') + ' – ' + (t.name || '')),
+    h('small', null, 'Bitte den Wechselauftrag (Text 2, Fassung ' + a.text_version + ') mit dem Kunden durchgehen. Mit der Unterschrift beauftragt der Kunde P², genau diesen Tarif zu beantragen.'), cv,
+    h('div', { class: 'hr-act' }, ptBtn('Unterschrift speichern', async () => {
+      if (drawn < 15) { say('Bitte unterschreiben lassen.', true); return; }
+      const x = await sb.rpc('wm_approval_sign', { p_id: a.id, p_signature: cv.toDataURL('image/png') }); if (x.error) { say(ptErr(x.error), true); return; }
+      pt.form = ''; say('Freigabe bestätigt.'); ptLoadDetail(r.id);
+    }, 'primary'), ptBtn('Löschen', () => { ctx.fillRect(0, 0, cv.width, cv.height); drawn = 0; }), ptBtn('Abbrechen', () => { pt.form = ''; renderLead(); })));
+}
+/* Übergabe-Paket für das Partnerportal (Weg 1, solange es keine Schnittstelle gibt) */
+function ptHandoverBox(r) {
+  const a = pt.appr.find(x => x.confirmed_at && !x.revoked_at && !x.used_at) || pt.appr.find(x => x.confirmed_at && !x.revoked_at);
+  const out = [h('h3', null, 'Übergabe an das Partnerportal')];
+  if (!a) return [...out, h('p', { class: 'hr-muted' }, 'Erst nach einer vom Kunden bestätigten Wechselfreigabe.')];
+  const t = a.tariff || {};
+  const missing = [['street', 'Straße'], ['city', 'Ort'], ['zip', 'PLZ'], ['meter_number', 'Zählernummer']].filter(([k]) => !r[k]).map(x => x[1]);
+  const txt = ['Kunde: ' + r.name, 'Anschrift: ' + [r.street, [r.zip, r.city].filter(Boolean).join(' ')].filter(Boolean).join(', '), 'Telefon: ' + (r.phone || '–'), 'E-Mail: ' + (r.email || '–'),
+    'Sparte: ' + (PT_PROD[t.commodity] || PT_PROD[r.product]), 'Zählernummer: ' + (r.meter_number || '–'), 'Marktlokation: ' + (r.malo_id || '–'), 'Verbrauch: ' + (r.consumption_kwh ? r.consumption_kwh + ' kWh' : '–'),
+    'Bisheriger Versorger: ' + (r.current_supplier || '–'), 'Vertragsende bisher: ' + (r.contract_end ? fmtDate(r.contract_end) : '–'), '', 'Gewählter Tarif: ' + t.provider + ' – ' + t.name,
+    'Freigabe: Ref ' + a.ref + ', bestätigt ' + ptTs(a.confirmed_at) + ' (' + (a.confirm_method === 'unterschrift' ? 'Unterschrift' : 'Bestätigungslink') + ')'].join('\n');
+  out.push(h('div', { class: 'hr-card' }, h('span', null, 'Freigabe ', h('b', null, a.ref), ': ' + t.provider + ' – ' + t.name + (t.partner ? ' · über ' + (PT_PARTNER[t.partner] || t.partner) : '')),
+    missing.length ? h('small', { class: 'hr-neg' }, 'Es fehlen noch: ' + missing.join(', ') + ' (unten bei „Daten“ eintragen).') : null,
+    h('div', { class: 'hr-act' }, ptBtn('Übergabe-Paket kopieren', async () => { await ptCopy(txt, 'Kopiert. Jetzt im Portal eintragen und danach den Abschluss erfassen.'); await sb.from('powertown_lead_events').insert({ lead_id: r.id, kind: 'notiz', note: 'Übergabe-Paket für Freigabe ' + a.ref + ' kopiert' }); }, 'primary'),
+      !a.used_at ? ptBtn('Abschluss erfassen', () => { pt.form = 'ctr:' + a.id; renderLead(); }) : null)));
+  if (pt.form === 'ctr:' + a.id) out.push(ptContractForm(r, a));
+  return out;
+}
+function ptContractForm(r, a) {
+  const t = a.tariff || {}, f = {};
+  f.partner = h('select', null, ...Object.entries(PT_PARTNER).map(([k, x]) => h('option', { value: k, selected: k === t.partner }, x)));
+  f.no = h('input', { type: 'text', maxlength: 60, placeholder: 'Auftrags-/Vertragsnummer beim Partner' });
+  f.start = h('input', { type: 'date' }); f.end = h('input', { type: 'date' }); f.notice = h('input', { type: 'number', min: 0, max: 365, value: 30 });
+  f.prov = h('input', { type: 'text', inputmode: 'decimal', placeholder: '€' });
+  return h('form', { class: 'hr-form', onsubmit: async ev => {
+    ev.preventDefault();
+    const ins = await sb.from('powertown_contracts').insert({ lead_id: r.id, approval_id: a.id, commodity: t.commodity || (r.product === 'gas' ? 'gas' : 'strom'), partner: f.partner.value, partner_order_no: f.no.value.trim() || null,
+      supplier: t.provider, tariff_name: t.name, delivery_start: f.start.value || null, term_end: f.end.value || null, notice_period_days: f.notice.value ? +f.notice.value : null, provision_expected: f.prov.value ? hrNum(f.prov.value) : null });
+    if (ins.error) { say(ptErr(ins.error), true); return; }
+    pt.form = '';
+    if (r.status !== 'abgeschlossen') await ptUpdate(r, { status: 'abgeschlossen' }); else { await ptReload(r); ptLoadDetail(r.id); }
+    say('Abschluss gespeichert. Die Wiedervorlage für den nächsten Wechsel ist gesetzt.'); renderLead();
+  } }, h('b', null, 'Abschluss beim Partner erfassen'), h('small', { class: 'hr-muted' }, t.provider + ' – ' + t.name + ' (aus Freigabe ' + a.ref + ')'),
+    h('div', { class: 'hr-row2' }, h('label', null, 'Portal', f.partner), h('label', null, 'Vertragsnummer', f.no)),
+    h('div', { class: 'hr-row2' }, h('label', null, 'Lieferbeginn', f.start), h('label', null, 'Laufzeitende', f.end)),
+    h('div', { class: 'hr-row2' }, h('label', null, 'Kündigungsfrist (Tage)', f.notice), h('label', null, 'Provision erwartet', f.prov)),
+    h('div', { class: 'hr-act' }, h('button', { class: 'btn primary', type: 'submit' }, 'Abschluss speichern'), ptBtn('Abbrechen', () => { pt.form = ''; renderLead(); })));
+}
+function ptContractsBox(r) {
+  if (!pt.ctr.length) return [];
+  return [h('h3', null, `Verträge (${pt.ctr.length})`), ...pt.ctr.map(c => {
+    const st = h('select', { 'aria-label': 'Vertragsstatus' }, ...Object.entries(PT_CST).map(([k, t]) => h('option', { value: k, selected: c.status === k }, t)));
+    const recv = h('input', { type: 'text', inputmode: 'decimal', value: c.provision_received ?? '', placeholder: 'erhalten €' }), paid = h('input', { type: 'date', value: c.provision_paid_at || '' });
+    const end = h('input', { type: 'date', value: c.term_end || '' });
+    return h('form', { class: 'hr-card', onsubmit: async ev => {
+      ev.preventDefault();
+      const u = await sb.from('powertown_contracts').update({ status: st.value, provision_received: recv.value ? hrNum(recv.value) : null, provision_paid_at: paid.value || null, term_end: end.value || null }).eq('id', c.id);
+      if (u.error) { say(ptErr(u.error), true); return; } say('Gespeichert.'); await ptReload(r); ptLoadDetail(r.id);
+    } }, h('div', { class: 'ld-top' }, h('b', null, (c.commodity === 'gas' ? 'Gas' : 'Strom') + ': ' + c.supplier + ' – ' + c.tariff_name), h('span', null, PT_PARTNER[c.partner] || c.partner)),
+      h('small', { class: 'hr-muted' }, ['Nr. ' + (c.partner_order_no || '–'), c.delivery_start && 'Lieferbeginn ' + fmtDate(c.delivery_start), c.notice_period_days != null && 'Kündigungsfrist ' + c.notice_period_days + ' Tage', 'erwartet ' + ptEur(c.provision_expected)].filter(Boolean).join(' · ')),
+      h('div', { class: 'hr-row2' }, h('label', null, 'Status', st), h('label', null, 'Laufzeitende', end)), h('div', { class: 'hr-row2' }, h('label', null, 'Provision erhalten', recv), h('label', null, 'bezahlt am', paid)),
+      h('div', { class: 'hr-act' }, h('button', { class: 'btn', type: 'submit' }, 'Speichern')));
+  })];
 }
 function ptExportForm(r) {
   if (!pt.set || !pt.set.export_enabled) return h('p', { class: 'hr-muted' }, 'Weitergabe an einen Leadverteiler ist gesperrt (Einstellungen).');
@@ -2827,19 +3173,20 @@ function ptExportForm(r) {
     const fields = boxes.map(b => b.querySelector('input')).filter(c => c.checked).map(c => c.dataset.k);
     if (!confirm(`${r.name} an „${rec.value.trim()}“ übergeben? Felder: ${fields.join(', ')}`)) return;
     const e = await sb.from('powertown_exports').insert({ lead_id: r.id, recipient: rec.value.trim(), purpose: why.value.trim(), legal_basis: basis.value.trim(), fields });
-    if (e.error) { say('Export nicht erlaubt: ' + e.error.message, true); return; }
+    if (e.error) { say('Export nicht erlaubt: ' + ptErr(e.error), true); return; }
     const data = Object.fromEntries(fields.map(k => [k, r[k] ?? '']));
     try { await navigator.clipboard.writeText(Object.entries(data).map(([k, v]) => k + ': ' + v).join('\n')); } catch (x) { /* Zwischenablage nicht verfügbar */ }
-    await ptUpdate(r, {}, { kind: 'export', note: `An ${rec.value.trim()} übergeben (${fields.join(', ')}). Zweck: ${why.value.trim()}` });
-    pt.exp = false; say('Protokolliert. Die Daten liegen in der Zwischenablage – bitte selbst an den Empfänger senden.'); renderLead();
+    await sb.from('powertown_lead_events').insert({ lead_id: r.id, kind: 'export', note: `An ${rec.value.trim()} übergeben (${fields.join(', ')}). Zweck: ${why.value.trim()}` });
+    pt.exp = false; say('Protokolliert. Die Daten liegen in der Zwischenablage – bitte selbst an den Empfänger senden.'); ptLoadDetail(r.id);
   } }, h('b', null, 'Einzelne Übergabe an Leadverteiler'), h('small', { class: 'hr-muted' }, 'Wird protokolliert. Nichts wird automatisch versendet – du schickst die Daten selbst.'),
     h('label', null, 'Empfänger', rec), h('label', null, 'Zweck', why), h('label', null, 'Rechtsgrundlage', basis), h('div', { class: 'ld-checks' }, ...boxes),
     h('div', { class: 'hr-act' }, h('button', { class: 'btn primary', type: 'submit' }, 'Übergabe protokollieren'), h('button', { class: 'btn', type: 'button', onclick: () => { pt.exp = false; renderLead(); } }, 'Abbrechen')));
 }
 function ptFields(r) {
   const f = {}, inp = (k, type, extra) => (f[k] = h('input', { type: type || 'text', value: leadTxt(r[k]), maxlength: 200, ...(extra || {}) }));
-  inp('name'); inp('phone', 'tel'); inp('email', 'email'); inp('zip', 'text', { inputmode: 'numeric', maxlength: 5 }); inp('current_supplier'); inp('consumption_kwh', 'text', { inputmode: 'decimal' });
-  f.status = h('select', null, ...PT_ST.map(([k, t]) => h('option', { value: k, selected: r.status === k }, t)));
+  inp('name'); inp('phone', 'tel'); inp('email', 'email'); inp('street'); inp('zip', 'text', { inputmode: 'numeric', maxlength: 5 }); inp('city'); inp('current_supplier'); inp('consumption_kwh', 'text', { inputmode: 'decimal' });
+  inp('meter_number', 'text', { maxlength: 40 }); inp('malo_id', 'text', { inputmode: 'numeric', maxlength: 11 }); inp('contract_end', 'date'); inp('notice_period_days', 'number', { min: 0, max: 365 });
+  f.product = h('select', null, ...Object.entries(PT_PROD).map(([k, t]) => h('option', { value: k, selected: r.product === k }, t)));
   f.notes = h('textarea', { rows: 4, maxlength: 4000 }); f.notes.value = r.notes || '';
   return h('form', { class: 'hr-form', onsubmit: async ev => {
     ev.preventDefault();
@@ -2847,36 +3194,41 @@ function ptFields(r) {
     if (!v('name')) { say('Name darf nicht leer sein.', true); return; }
     if (!v('phone') && !v('email')) { say('Telefon oder E-Mail wird gebraucht.', true); return; }
     if (v('zip') && !/^\d{5}$/.test(v('zip'))) { say('PLZ bitte fünfstellig.', true); return; }
+    if (v('malo_id') && !/^\d{11}$/.test(v('malo_id'))) { say('Marktlokations-ID hat 11 Ziffern.', true); return; }
     if (kwh && !/^\d+([.,]\d+)?$/.test(kwh)) { say('Verbrauch bitte als Zahl in kWh.', true); return; }
-    if (await ptUpdate(r, { name: v('name'), phone: v('phone'), email: v('email'), zip: v('zip'), current_supplier: v('current_supplier'), consumption_kwh: kwh ? hrNum(kwh) : null, status: f.status.value, notes: f.notes.value.trim(), ...(PT_DONE.has(f.status.value) ? { next_due: null } : {}) })) { say('Gespeichert.'); renderLead(); }
-  } }, h('b', null, 'Daten und Notizen'), h('div', { class: 'hr-row2' }, h('label', null, 'Name', f.name), h('label', null, 'Status', f.status)),
-    h('div', { class: 'hr-row2' }, h('label', null, 'Telefon', f.phone), h('label', null, 'E-Mail', f.email)), h('div', { class: 'hr-row2' }, h('label', null, 'PLZ', f.zip), h('label', null, 'Jahresverbrauch (kWh)', f.consumption_kwh)),
-    h('label', null, 'Aktueller Anbieter', f.current_supplier), h('label', null, 'Notizen', f.notes),
+    if (await ptUpdate(r, { name: v('name'), phone: v('phone'), email: v('email'), street: v('street'), zip: v('zip'), city: v('city'), current_supplier: v('current_supplier'), consumption_kwh: kwh ? hrNum(kwh) : null,
+      meter_number: v('meter_number'), malo_id: v('malo_id'), contract_end: f.contract_end.value || null, notice_period_days: f.notice_period_days.value ? +f.notice_period_days.value : null, product: f.product.value, notes: f.notes.value.trim() })) { say('Gespeichert.'); renderLead(); }
+  } }, h('b', null, 'Daten und Notizen'), h('div', { class: 'hr-row2' }, h('label', null, 'Name', f.name), h('label', null, 'Prüfen', f.product)),
+    h('div', { class: 'hr-row2' }, h('label', null, 'Telefon', f.phone), h('label', null, 'E-Mail', f.email)), h('label', null, 'Straße und Hausnummer', f.street),
+    h('div', { class: 'hr-row2' }, h('label', null, 'PLZ', f.zip), h('label', null, 'Ort', f.city)), h('div', { class: 'hr-row2' }, h('label', null, 'Aktueller Anbieter', f.current_supplier), h('label', null, 'Jahresverbrauch (kWh)', f.consumption_kwh)),
+    h('div', { class: 'hr-row2' }, h('label', null, 'Zählernummer', f.meter_number), h('label', null, 'Marktlokation', f.malo_id)), h('div', { class: 'hr-row2' }, h('label', null, 'Vertragsende', f.contract_end), h('label', null, 'Kündigungsfrist (Tage)', f.notice_period_days)),
+    h('label', null, 'Notizen', f.notes),
     h('div', { class: 'hr-act' }, h('button', { class: 'btn primary', type: 'submit' }, 'Speichern'), h('button', { class: 'btn danger', type: 'button', onclick: () => ptDelete(r) }, 'Lead löschen')));
 }
 async function ptDelete(r) {
-  if (!confirm(`Anfrage von ${r.name} samt Verlauf endgültig löschen?`)) return;
+  if (!confirm(`Anfrage von ${r.name} samt Verlauf endgültig löschen? Einwilligungsnachweise bleiben 5 Jahre gespeichert.`)) return;
   const d = await sb.from('powertown_leads').delete().eq('id', r.id);
-  if (d.error) { say('Löschen fehlgeschlagen: ' + d.error.message, true); return; }
+  if (d.error) { say('Löschen fehlgeschlagen: ' + ptErr(d.error), true); return; }
   pt.rows = pt.rows.filter(x => x.id !== r.id); pt.sel = null; renderLead();
 }
 function ptDetail(r) {
   const tel = r.phone ? r.phone.replace(/[^\d+]/g, '') : '', wa = tel.replace(/^\+/, '');
-  const ts = d => d ? new Date(d).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' }) : '–';
-  const out = [h('button', { class: 'btn', type: 'button', onclick: () => { pt.sel = null; renderLead(); } }, '← Zurück'),
+  const out = [h('button', { class: 'btn', type: 'button', onclick: () => { pt.sel = null; pt.link = null; renderLead(); } }, '← Zurück'),
     h('div', { class: 'hr-card' }, h('div', { class: 'ld-top' }, h('b', null, r.name), ptPill(r.status)),
-      h('span', null, [PT_PROD[r.product], r.customer_type === 'gewerbe' ? 'Gewerbe' : 'Privat', 'PLZ ' + (r.zip || '–'), 'Wunsch: ' + PT_PREF[r.contact_pref]].join(' · ')),
-      h('small', { class: 'hr-muted' }, ['Eingang ' + ts(r.created_at), 'über ' + (PT_CH[r.channel] || r.channel), r.reel_id && 'Reel ' + r.reel_id, r.utm_campaign && 'Kampagne ' + r.utm_campaign].filter(Boolean).join(' · ')),
-      r.current_supplier || r.consumption_kwh ? h('small', null, [r.current_supplier && 'Anbieter: ' + r.current_supplier, r.consumption_kwh && r.consumption_kwh + ' kWh'].filter(Boolean).join(' · ')) : null,
-      r.message ? h('small', null, '„' + r.message + '“') : null,
-      h('div', { class: 'hr-act' }, tel ? h('a', { class: 'btn primary', href: 'tel:' + tel }, '📞 ' + r.phone) : null, wa ? h('a', { class: 'btn', href: 'https://wa.me/' + wa, target: '_blank', rel: 'noopener' }, 'WhatsApp öffnen') : null, r.email ? h('a', { class: 'btn', href: 'mailto:' + r.email }, '✉ E-Mail') : null),
-      h('small', { class: 'hr-muted' }, 'Kontakt erlaubt: ' + (r.consent_contact ? 'ja, ' + ts(r.consent_contact_at) : 'nein') + ' · Werbung: ' + (r.consent_marketing ? 'ja, ' + ts(r.consent_marketing_at) : 'nein') + (r.consent_text_version ? ' · Fassung ' + r.consent_text_version : '')),
+      h('span', null, [PT_PROD[r.product], r.customer_type === 'gewerbe' ? 'Gewerbe' : 'Privat', 'PLZ ' + (r.zip || '–'), PT_Q[r.quality], 'Wunsch: ' + PT_PREF[r.contact_pref]].join(' · ')),
+      h('small', { class: 'hr-muted' }, ['Ref ' + r.ref, 'Eingang ' + ptTs(r.created_at), 'über ' + (PT_SRC[r.source] || r.source), r.reel_id && 'Reel ' + r.reel_id, r.utm_campaign && 'Kampagne ' + r.utm_campaign].filter(Boolean).join(' · ')),
+      r.current_supplier || r.consumption_kwh ? h('small', null, [r.current_supplier && 'Anbieter: ' + r.current_supplier, r.consumption_kwh && r.consumption_kwh + ' kWh', r.contract_end && 'Vertragsende ' + fmtDate(r.contract_end)].filter(Boolean).join(' · ')) : null,
+      r.message ? h('small', null, '„' + r.message + '“') : null, ptFlags(r), ptDueTxt(r),
+      h('div', { class: 'hr-act' },
+        tel && r.may_call ? h('a', { class: 'btn primary', href: 'tel:' + tel }, '📞 ' + r.phone) : tel ? h('span', { class: 'btn', 'aria-disabled': 'true', title: 'Keine gültige Einwilligung für Anrufe' }, '📞 gesperrt') : null,
+        wa && r.may_whatsapp ? h('a', { class: 'btn', href: 'https://wa.me/' + wa, target: '_blank', rel: 'noopener' }, 'WhatsApp öffnen') : null,
+        r.email && r.may_email ? h('a', { class: 'btn', href: 'mailto:' + r.email }, '✉ E-Mail') : null),
       r.delete_after ? h('small', { class: 'hr-muted' }, 'Löschfrist: ' + fmtDate(r.delete_after)) : null),
-    r.status === 'neu' ? h('div', { class: 'hr-act' }, h('button', { class: 'btn', type: 'button', onclick: async () => { if (await ptUpdate(r, { status: 'bestaetigt' })) renderLead(); } }, 'Als „Eingang bestätigt“ markieren')) : null,
-    ptContactForm(r), ptFields(r), h('h3', null, 'Weitergabe'), ptExportForm(r), h('h3', null, `Verlauf (${pt.ev.length})`)];
+    ptDoiBox(r), ptNextForm(r), ptContactForm(r), ...ptConsentBox(r), ...ptDocsBox(r), ...ptApprovalBox(r), ...ptHandoverBox(r), ...ptContractsBox(r),
+    ptFields(r), h('h3', null, 'Weitergabe an Leadverteiler'), ptExportForm(r), h('h3', null, `Verlauf (${pt.ev.length})`)];
   if (!pt.ev.length) out.push(h('p', { class: 'hr-muted' }, 'Noch kein Verlauf.'));
-  const K = { eingang: 'Eingang', erneute_anfrage: 'Erneute Anfrage', status: 'Status', kontakt: 'Kontakt', notiz: 'Notiz', export: 'Übergabe' };
-  for (const e of pt.ev) out.push(h('div', { class: 'hr-card' }, h('span', null, h('b', null, K[e.kind] || e.kind), e.channel ? ' · ' + (PT_CH[e.channel] || PT_PREF[e.channel] || e.channel) : '', ' · ' + ts(e.created_at)), e.status ? h('small', null, ptPill(e.status)) : null, e.note ? h('small', null, e.note) : null));
+  const K = { eingang: 'Eingang', erneute_anfrage: 'Erneute Anfrage', status: 'Status', kontakt: 'Kontakt', beratung: 'Beratung', notiz: 'Notiz', export: 'Übergabe', doi: 'Bestätigung', upload: 'Upload', einwilligung: 'Einwilligung', widerruf: 'Widerruf' };
+  for (const e of pt.ev) out.push(h('div', { class: 'hr-card' }, h('span', null, h('b', null, K[e.kind] || e.kind), e.channel ? ' · ' + (PT_SRC[e.channel] || PT_PREF[e.channel] || e.channel) : '', ' · ' + ptTs(e.created_at)), e.status ? h('small', null, ptPill(e.status)) : null, e.note ? h('small', null, e.note) : null));
   return out;
 }
 

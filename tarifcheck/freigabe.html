@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Wechselauftrag bestätigen – P² Sales</title>
+<style>
+:root{--navy:#0d2c54;--line:#d8dee6;--ok:#1f7a3f;--bad:#b42318}
+*{box-sizing:border-box}body{margin:0;font:16px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#1b2430;background:#f4f6f9}
+main{max-width:600px;margin:0 auto;padding:28px 18px 60px}h1{font-size:1.35rem;color:var(--navy);margin:.2em 0 .6em}
+.card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:18px;margin:14px 0}
+.btn{display:inline-block;border:0;border-radius:10px;padding:12px 18px;font:inherit;font-weight:700;cursor:pointer;background:var(--navy);color:#fff;margin:4px 8px 4px 0}
+.btn.sec{background:#fff;color:var(--navy);border:1px solid var(--line)}.btn:disabled{opacity:.5;cursor:default}
+.ok{color:var(--ok);font-weight:700}.bad{color:var(--bad);font-weight:700}small{color:#5b6675}
+dl{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;margin:0}dt{color:#5b6675}dd{margin:0;font-weight:600}
+label{display:flex;gap:10px;align-items:flex-start;margin:12px 0}input[type=checkbox]{margin-top:5px;width:18px;height:18px}
+.draft{background:#fff4e5;border:1px solid #f0b76a;border-radius:10px;padding:10px;font-size:.9rem}
+footer{font-size:.85rem;color:#5b6675;margin-top:30px}footer a{color:inherit}
+</style>
+</head>
+<body>
+<main>
+  <h1>Deinen Wechsel bestätigen</h1>
+  <p class="draft" id="draft"><b>Entwurf – nicht für echte Kunden verwenden.</b> Der Text des Wechselauftrags ist noch in juristischer Prüfung.</p>
+  <div id="app"><div class="card"><p>Lade deinen Auftrag …</p></div></div>
+  <footer>P hoch 2 Sales UG (haftungsbeschränkt), Königsallee 27, 40212 Düsseldorf · Fragen: f.pfeufer@phoch2sales.de · +49 211 238 55 199 ·
+    <a href="https://www.phoch2sales.de/impressum" rel="noopener">Impressum</a> · <a href="https://www.phoch2sales.de/datenschutz" rel="noopener">Datenschutz</a></footer>
+</main>
+<script>
+const BASE = 'https://exffdaiwysgcjinjkkfb.supabase.co/rest/v1/rpc/';
+const KEY = 'sb_publishable_y8uRMV-ZZwJEbwsv0UbsVA_VwybfSsv';
+const tok = (new URLSearchParams(location.hash.slice(1))).get('t') || '';
+history.replaceState(null, '', location.pathname); // Schlüssel nicht im Verlauf lassen
+const app = document.getElementById('app');
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const eur = n => n == null ? null : Number(n).toLocaleString('de-DE', { style: 'currency', currency: 'EUR' });
+const call = async (fn, body) => { const r = await fetch(BASE + fn, { method: 'POST', headers: { apikey: KEY, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); return r.json(); };
+const fail = t => { app.innerHTML = '<div class="card"><p class="bad">' + t + '</p><p>Melde dich gern bei uns, dann klären wir das persönlich.</p></div>'; };
+
+async function load() {
+  if (!/^[0-9a-f]{64}$/.test(tok)) return fail('Der Link ist unvollständig. Bitte öffne ihn direkt aus der E-Mail.');
+  let d; try { d = await call('wm_approval_view', { p_token: tok }); } catch (e) { return fail('Verbindung fehlgeschlagen. Bitte versuche es gleich noch einmal.'); }
+  if (!d || !d.ok) return fail('Der Link ist ungültig, abgelaufen oder wurde widerrufen.');
+  const t = d.tariff || {};
+  const rows = [['Versorger', t.provider], ['Tarif', t.name], ['Sparte', t.commodity === 'gas' ? 'Gas' : 'Strom'], ['Arbeitspreis', t.ap_ct != null ? t.ap_ct + ' ct/kWh' : null], ['Grundpreis', t.gp_eur != null ? eur(t.gp_eur) + ' pro Monat' : null],
+    ['Bonus', eur(t.bonus_eur)], ['Laufzeit', t.laufzeit ? t.laufzeit + ' Monate' : null], ['Preisgarantie', t.garantie ? t.garantie + ' Monate' : null], ['Jahreskosten ca.', eur(t.jahreskosten)], ['Preisstand', t.stand]].filter(r => r[1] != null && r[1] !== '');
+  app.innerHTML = '<div class="card"><p>In unserem Gespräch am ' + esc(new Date(d.talk_at).toLocaleString('de-DE', { dateStyle: 'long', timeStyle: 'short' })) + ' hast du dich für diesen Tarif entschieden:</p><dl>' +
+    rows.map(([k, v]) => '<dt>' + esc(k) + '</dt><dd>' + esc(v) + '</dd>').join('') + '</dl></div>' +
+    (d.confirmed ? '<div class="card"><p class="ok">Du hast diesen Auftrag bereits bestätigt.</p>' + revokeHtml() + '</div>' :
+    '<div class="card"><p><b>Wechselauftrag (Fassung ' + esc(d.text_version) + ', Auftrag ' + esc(d.ref) + ')</b></p>' +
+    '<p>Ich beauftrage die P hoch 2 Sales UG, genau diesen Tarif für mich zu beantragen, und bevollmächtige sie, dafür meinen bisherigen Liefervertrag zum nächstmöglichen Termin zu kündigen und den neuen Vertrag in meinem Namen abzuschließen. Die Vollmacht gilt nur für diesen einen Wechsel und endet spätestens nach 3 Monaten. Einen anderen Tarif darf P² nicht abschließen. Ich kann den Auftrag widerrufen, solange der Wechsel noch nicht ausgelöst ist. Mein gesetzliches Widerrufsrecht gegenüber dem neuen Versorger bleibt bestehen. Der Service ist für mich kostenlos; P² erhält vom Versorger eine Vermittlungsprovision.</p>' +
+    '<label><input type="checkbox" id="agree"><span>Ich habe den Wechselauftrag gelesen und möchte genau diesen Tarif.</span></label>' +
+    '<button class="btn" id="ok" type="button" disabled>Wechsel verbindlich beauftragen</button><button class="btn sec" id="no" type="button">Doch nicht wechseln</button><p id="msg" role="status"></p></div>');
+  const agree = document.getElementById('agree'), ok = document.getElementById('ok'), no = document.getElementById('no'), msg = document.getElementById('msg');
+  if (agree) { agree.addEventListener('change', () => { ok.disabled = !agree.checked; });
+    ok.addEventListener('click', async () => { ok.disabled = true; msg.textContent = 'Einen Moment …';
+      try { const r = await call('wm_approval_confirm', { p_token: tok }); if (r && r.ok) app.innerHTML = '<div class="card"><p class="ok">Danke, dein Auftrag ' + esc(r.ref) + ' ist bestätigt.</p><p>Wir beantragen jetzt genau diesen Tarif für dich und melden uns, sobald der neue Versorger bestätigt hat.</p>' + revokeHtml() + '</div>';
+        else if (r && r.expired) fail('Der Link ist abgelaufen. Wir besprechen den Tarif gern noch einmal mit dir.'); else fail('Die Bestätigung hat nicht geklappt.'); bindRevoke(); }
+      catch (e) { ok.disabled = false; msg.innerHTML = '<span class="bad">Verbindung fehlgeschlagen.</span> Bitte versuche es noch einmal.'; } });
+    no.addEventListener('click', revoke); }
+  bindRevoke();
+}
+const revokeHtml = () => '<p><small>Du möchtest doch nicht wechseln? Solange der Wechsel noch nicht ausgelöst ist, kannst du hier widerrufen:</small></p><button class="btn sec" id="rv" type="button">Auftrag widerrufen</button>';
+function bindRevoke() { const b = document.getElementById('rv'); if (b) b.addEventListener('click', revoke); }
+async function revoke() {
+  if (!confirm('Auftrag wirklich widerrufen? Dann findet kein Wechsel statt.')) return;
+  try { const r = await call('wm_approval_revoke', { p_token: tok, p_id: null, p_via: null });
+    app.innerHTML = r && r.ok ? '<div class="card"><p class="ok">Widerrufen.</p><p>Es findet kein Wechsel statt. Dein bisheriger Vertrag läuft unverändert weiter.</p></div>'
+      : '<div class="card"><p class="bad">Widerruf über den Link nicht mehr möglich (z. B. weil der Wechsel schon ausgelöst wurde).</p><p>Bitte melde dich direkt bei uns: f.pfeufer@phoch2sales.de oder +49 211 238 55 199.</p></div>';
+  } catch (e) { alert('Verbindung fehlgeschlagen. Bitte versuche es noch einmal oder ruf uns an.'); }
+}
+load();
+</script>
+</body>
+</html>

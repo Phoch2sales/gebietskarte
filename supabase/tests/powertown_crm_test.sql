@@ -142,5 +142,13 @@ select t.check('65 Übersicht mit Kennzeichen', t.run($q$ select may_call::text 
 select t.check('66 Statusverlauf protokolliert', (select count(*)::text from public.powertown_lead_events where kind = 'status'), '5');
 select t.check('67 Fristen-Benachrichtigung', t.run($q$ with u as (update public.powertown_leads set contract_end = current_date + 20, notice_period_days = 14 returning 1) select public.powertown_plan_notifications()::text $q$, 'authenticated', :A), 'OK:0');
 
+-- Abschlüsse beim Partner
+select t.check('68 Abschluss ohne passende Freigabe abgelehnt', t.run(format($q$ insert into public.powertown_contracts (lead_id, approval_id, commodity, partner, supplier, tariff_name) values (%L, (select id from public.wm_switch_approvals where lead_id is not null limit 1), 'strom', '4motions', 'Anderswerk', 'Billig 12') returning 1 $q$, (select v from t.vars where k = 'lead')), 'authenticated', :A), 'ERR:%entsprechen%');
+select t.check('69 Abschluss bei 4Motions erfasst', t.run(format($q$ insert into public.powertown_contracts (lead_id, approval_id, commodity, partner, partner_order_no, supplier, tariff_name, delivery_start, term_end, notice_period_days, provision_expected) values (%L, (select id from public.wm_switch_approvals where lead_id is not null limit 1), 'strom', '4motions', 'SS-12345', 'Testwerk', 'Öko 24', current_date + 30, current_date + 395, 30, 80) returning partner $q$, (select v from t.vars where k = 'lead')), 'authenticated', :A), 'OK:4motions');
+select t.check('70 Wiedervorlage für nächsten Wechsel', (select (next_due = contract_end - 90)::text from public.powertown_leads where name = 'Erika Test'), 'true');
+select t.check('71 Vertreter sieht keine Abschlüsse', t.run('select count(*)::text from public.powertown_contracts', 'authenticated', :M), 'OK:0');
+select t.check('72 Abschluss nicht löschbar', t.run('delete from public.powertown_contracts returning 1', 'authenticated', :A), 'ERR:permission denied%');
+select t.check('73 Dashboard nach Partner', t.run($q$ select (public.powertown_stats(current_date - 30, current_date))->'nach_partner'->>'4motions' $q$, 'authenticated', :A), 'OK:1');
+
 select n, case when ok then 'ok ' else 'FEHLER' end, name, case when ok then '' else detail end from t.results order by n;
 select count(*) filter (where ok) || ' von ' || count(*) || ' Tests bestanden' as ergebnis from t.results;

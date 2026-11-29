@@ -219,3 +219,77 @@ grant execute on function public.wm_approval_create(uuid,uuid,jsonb,timestamptz,
   public.wm_approval_sign(uuid,text), public.wm_transfer_allowed(uuid) to authenticated;
 grant execute on function public.wm_approval_view(text), public.wm_approval_confirm(text), public.wm_approval_revoke(text,uuid,text) to anon, authenticated;
 grant execute on function public.wm_transfer_allowed(uuid) to service_role;
+
+-- =====================================================================================================
+-- Abschlüsse beim Partner (Stromkreis, 4Motions/stromschalten.de, sonstige)
+-- Der Kunde bleibt im MultiTool; je Abschluss werden Partner, Vertragsnummer, Laufzeit und Provision festgehalten.
+-- Aus dem Laufzeitende entsteht die Wiedervorlage für den nächsten Wechsel (partnerunabhängig).
+-- =====================================================================================================
+create table if not exists public.powertown_contracts (
+  id                  uuid primary key default gen_random_uuid(),
+  created_at          timestamptz not null default now(),
+  updated_at          timestamptz not null default now(),
+  lead_id             uuid not null references public.powertown_leads(id) on delete cascade,
+  approval_id         uuid not null references public.wm_switch_approvals(id),
+  commodity           text not null check (commodity in ('strom','gas')),
+  partner             text not null check (partner in ('stromkreis','4motions','sonstige')),
+  partner_order_no    text check (partner_order_no is null or length(partner_order_no) <= 60),
+  supplier            text not null check (length(trim(supplier)) > 0),
+  tariff_name         text not null check (length(trim(tariff_name)) > 0),
+  status              text not null default 'beantragt' check (status in ('beantragt','bestaetigt','beliefert','abgelehnt','storniert','gekuendigt')),
+  delivery_start      date,
+  term_end            date,
+  notice_period_days  integer check (notice_period_days is null or notice_period_days between 0 and 365),
+  provision_expected  numeric(10,2) check (provision_expected is null or provision_expected >= 0),
+  provision_received  numeric(10,2) check (provision_received is null or provision_received >= 0),
+  provision_paid_at   date,
+  note                text check (note is null or length(note) <= 1000),
+  created_by          uuid default auth.uid()
+);
+create index if not exists powertown_contracts_lead on public.powertown_contracts (lead_id);
+create index if not exists powertown_contracts_end  on public.powertown_contracts (term_end) where term_end is not null;
+
+create or replace function public.powertown_contracts_guard() returns trigger language plpgsql security definer set search_path to '' as $$
+declare a public.wm_switch_approvals%rowtype;
+begin
+  new.updated_at := now();
+  if tg_op = 'INSERT' or new.approval_id is distinct from old.approval_id or new.lead_id is distinct from old.lead_id then
+    select * into a from public.wm_switch_approvals where id = new.approval_id;
+    if not found or a.lead_id is distinct from new.lead_id or a.confirmed_at is null or a.revoked_at is not null then
+      raise exception 'Ein Abschluss braucht eine vom Kunden bestätigte, nicht widerrufene Wechselfreigabe dieses Kunden.';
+    end if;
+    if new.supplier <> a.tariff->>'provider' or new.tariff_name <> a.tariff->>'name' then
+      raise exception 'Versorger und Tarif müssen der bestätigten Freigabe entsprechen (%, %).', a.tariff->>'provider', a.tariff->>'name';
+    end if;
+  end if;
+  return new;
+end $$;
+drop trigger if exists powertown_contracts_guard on public.powertown_contracts;
+create trigger powertown_contracts_guard before insert or update on public.powertown_contracts
+  for each row execute function public.powertown_contracts_guard();
+
+-- Laufzeitende → Vertragsende und Wiedervorlage am Lead (60 Tage vor Ablauf der Kündigungsfrist)
+create or replace function public.powertown_contracts_followup() returns trigger language plpgsql security definer set search_path to '' as $$
+declare v_end date; v_notice int;
+begin
+  select c.term_end, c.notice_period_days into v_end, v_notice from public.powertown_contracts c
+  where c.lead_id = new.lead_id and c.term_end is not null and c.status in ('bestaetigt','beliefert','beantragt')
+  order by c.term_end limit 1;
+  if v_end is not null then
+    update public.powertown_leads set contract_end = v_end, notice_period_days = coalesce(v_notice, notice_period_days),
+      next_due = v_end - coalesce(v_notice, 30) - 60,
+      next_action = 'Nächsten Wechsel vorbereiten (Vertrag endet ' || to_char(v_end, 'DD.MM.YYYY') || ')'
+    where id = new.lead_id;
+  end if;
+  return null;
+end $$;
+drop trigger if exists powertown_contracts_followup on public.powertown_contracts;
+create trigger powertown_contracts_followup after insert or update of term_end, notice_period_days, status on public.powertown_contracts
+  for each row execute function public.powertown_contracts_followup();
+
+alter table public.powertown_contracts enable row level security;
+drop policy if exists "Admin alles" on public.powertown_contracts;
+create policy "Admin alles" on public.powertown_contracts for all to authenticated using (public.is_admin()) with check (public.is_admin());
+revoke all on public.powertown_contracts from anon, authenticated;
+grant select, insert, update on public.powertown_contracts to authenticated;   -- kein Löschen: stornieren statt löschen
+revoke all on function public.powertown_contracts_guard(), public.powertown_contracts_followup() from public, anon, authenticated;

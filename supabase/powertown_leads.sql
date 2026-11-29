@@ -84,6 +84,12 @@ create table if not exists public.powertown_leads (
   delete_after         date,
   constraint powertown_contact_way check (phone is not null or email is not null)
 );
+-- Angaben für die Übergabe an den Partner (erst nach der Beratung erfassen)
+alter table public.powertown_leads
+  add column if not exists street       text check (street is null or length(street) <= 120),
+  add column if not exists city         text check (city is null or length(city) <= 80),
+  add column if not exists meter_number text check (meter_number is null or length(meter_number) <= 40),
+  add column if not exists malo_id      text check (malo_id is null or malo_id ~ '^[0-9]{11}$');
 create index if not exists powertown_leads_status  on public.powertown_leads (status);
 create index if not exists powertown_leads_due     on public.powertown_leads (next_due) where next_due is not null;
 create index if not exists powertown_leads_dedupe  on public.powertown_leads (dedupe_key);
@@ -555,7 +561,7 @@ from public.powertown_leads l;
 -- =====================================================================================================
 create or replace function public.powertown_stats(p_from date, p_to date) returns jsonb
 language plpgsql stable security definer set search_path to '' as $$
-declare r jsonb; v_leads int; v_qual int; v_won int; v_storno int; v_cost numeric; v_plan numeric;
+declare r jsonb; v_leads int; v_qual int; v_won int; v_storno int; v_cost numeric; v_plan numeric; v_prov numeric := 0; v_prov_exp numeric := 0; v_partner jsonb;
 begin
   if not public.is_admin() then raise exception 'nur Admin'; end if;
   select count(*) into v_leads from public.powertown_leads where created_at::date between p_from and p_to;
@@ -564,6 +570,17 @@ begin
     into v_won, v_storno from public.powertown_leads where updated_at::date between p_from and p_to;
   select coalesce(sum(amount_eur) filter (where not is_plan), 0), coalesce(sum(amount_eur) filter (where is_plan), 0)
     into v_cost, v_plan from public.powertown_costs where day between p_from and p_to;
+  -- Provision aus den Abschlüssen beim Partner (Tabelle aus wechselmeister_freigabe.sql), sonst aus dem Lead
+  if to_regclass('public.powertown_contracts') is not null then
+    execute $q$ select coalesce(sum(provision_received) filter (where provision_paid_at between $1 and $2), 0),
+                      coalesce(sum(provision_expected) filter (where created_at::date between $1 and $2 and status not in ('abgelehnt','storniert')), 0),
+                      coalesce(jsonb_object_agg(partner, n) filter (where partner is not null), '{}')
+               from (select *, count(*) over (partition by partner) n from public.powertown_contracts where created_at::date between $1 and $2) c $q$
+      into v_prov, v_prov_exp, v_partner using p_from, p_to;
+  end if;
+  if v_prov = 0 then
+    select coalesce(sum(provision_eur), 0) into v_prov from public.powertown_leads where status = 'abgeschlossen' and updated_at::date between p_from and p_to;
+  end if;
   select jsonb_build_object(
     'zeitraum', jsonb_build_array(p_from, p_to),
     'neue_anfragen', v_leads,
@@ -580,13 +597,15 @@ begin
     'stornoquote_pct', case when v_won + v_storno > 0 then round(100.0 * v_storno / (v_won + v_storno), 1) end,
     'beratungsdauer_min_schnitt', (select round(avg(consult_minutes), 0) from public.powertown_leads where consult_minutes is not null and updated_at::date between p_from and p_to),
     'ersparnis_eur_schnitt', (select round(avg(savings_eur), 2) from public.powertown_leads where status = 'abgeschlossen' and savings_eur is not null and updated_at::date between p_from and p_to),
-    'provision_eur', (select coalesce(sum(provision_eur), 0) from public.powertown_leads where status = 'abgeschlossen' and updated_at::date between p_from and p_to),
+    'provision_eur', v_prov,
+    'provision_erwartet_eur', v_prov_exp,
     'kosten_ist_eur', v_cost,
     'kosten_plan_eur', v_plan,
     'kosten_pro_lead', case when v_leads > 0 then round(v_cost / v_leads, 2) end,
     'kosten_pro_qualifiziertem_lead', case when v_qual > 0 then round(v_cost / v_qual, 2) end,
     'kosten_pro_abschluss', case when v_won > 0 then round(v_cost / v_won, 2) end,
-    'deckungsbeitrag_eur', (select coalesce(sum(provision_eur), 0) from public.powertown_leads where status = 'abgeschlossen' and updated_at::date between p_from and p_to) - v_cost,
+    'deckungsbeitrag_eur', v_prov - v_cost,
+    'nach_partner', v_partner,
     'hinweis', 'Ist-Werte aus der Datenbank; kosten_plan_eur sind Planannahmen und fließen nicht in die Ist-Rechnung ein.'
   ) into r;
   return r;
