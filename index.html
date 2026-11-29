@@ -2751,7 +2751,7 @@ function ptStats() {
     pt.set && pt.set.publishing_enabled ? h('span', { class: 'hr-pos' }, 'Veröffentlichen: AN') : h('span', { class: 'hr-muted' }, 'Veröffentlichen: aus'));
 }
 function ptNav() {
-  const tabs = [['inbox', 'Eingang'], ['kanban', 'Kanban'], ['table', 'Tabelle'], ['due', 'Rückrufe & Fristen'], ['stats', 'Auswertung'], ['set', 'Einstellungen']];
+  const tabs = [['inbox', 'Eingang'], ['kanban', 'Übersicht nach Status'], ['table', 'Tabelle'], ['due', 'Rückrufe & Fristen'], ['stats', 'Auswertung'], ['set', 'Einstellungen']];
   return h('div', { class: 'ld-chips' }, ...tabs.map(([k, t]) => h('button', { class: 'ld-chip', type: 'button', 'aria-pressed': String(pt.view === k), onclick: () => { pt.view = k; pt.sel = null; renderLead(); $('leadBody').scrollTop = 0; if (k === 'stats') ptLoadStats(); } }, t)));
 }
 function ptList(rows, empty) { return rows.length ? rows.map(ptRow) : [h('p', { class: 'hr-muted' }, empty)]; }
@@ -2778,7 +2778,7 @@ function ptView() {
   return out;
 }
 
-/* ----- Kanban: Karte ziehen oder über das Auswahlfeld verschieben; die Datenbank prüft jeden Wechsel ----- */
+/* ----- Übersicht nach Status: Karte ziehen oder über das Auswahlfeld verschieben; die Datenbank prüft jeden Wechsel ----- */
 async function ptMove(r, st) {
   if (st === r.status) return;
   if (await ptUpdate(r, { status: st })) { say('Status: ' + ptSt(st)[1]); renderLead(); }

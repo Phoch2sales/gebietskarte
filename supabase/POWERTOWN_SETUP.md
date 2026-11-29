@@ -10,7 +10,7 @@ Nichts davon ist aktiv, bevor Florian es ausdrücklich freigibt. Stand: 29.11.20
 | Formular-Eingang | `supabase/functions/powertown-intake/` | Prüft Anfragen, legt Lead und jede Einwilligung einzeln an, Dubletten-, Spam- und Ratenschutz |
 | Tarifcheck-Seite | `tarifcheck/index.html` | Landingpage; Datenschutz-Kenntnisnahme und Kontakt-Einwilligung jetzt getrennt |
 | Bestätigungsseiten | `tarifcheck/bestaetigen.html`, `tarifcheck/freigabe.html` | Kunde bestätigt seine Anfrage (Double-Opt-in) bzw. den Wechselauftrag für genau einen Tarif; Widerruf per Link |
-| Oberfläche | `index.html`, Reiter „Powertown“ | Eingang mit Hinweisen, Kanban, Tabelle, Rückrufe & Fristen, Auswertung, Einstellungen; Detail mit Einwilligungen, Unterlagen, Wechselfreigabe (Link oder Unterschrift), Übergabe-Paket fürs Partnerportal, Abschlüsse |
+| Oberfläche | `index.html`, Reiter „Powertown“ | Eingang mit Hinweisen, Übersicht nach Status, Tabelle, Rückrufe & Fristen, Auswertung, Einstellungen; Detail mit Einwilligungen, Unterlagen, Wechselfreigabe (Link oder Unterschrift), Übergabe-Paket fürs Partnerportal, Abschlüsse |
 | Abschlüsse | `powertown_contracts` (in `wechselmeister_freigabe.sql`) | Partner (Stromkreis, 4Motions, sonstige), Vertragsnummer, Laufzeit, Provision; Laufzeitende setzt die Wiedervorlage für den nächsten Wechsel |
 | Tests | `supabase/tests/` | 80 automatische Prüfungen gegen eine lokale Datenbank (nicht in Supabase ausführen) |
 
