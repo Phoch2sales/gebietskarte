@@ -2,12 +2,19 @@
 
 export const CONSENT_VERSION = "pt-kontakt-2026-11-22";
 
-const CHANNELS = ["landingpage", "instagram", "instagram_dm", "facebook", "whatsapp", "email"];
+// Herkunft laut Formular/Link → Leadquelle im CRM
+const SOURCES: Record<string, string> = {
+  landingpage: "powertown_landingpage", instagram: "powertown_instagram", instagram_dm: "powertown_instagram",
+  facebook: "powertown_facebook", whatsapp: "whatsapp", homepage: "homepage", empfehlung: "empfehlung",
+};
+// Einwilligungen, die das Formular getrennt abfragt (Text 1:1 wie auf der Seite, Fassung = CONSENT_VERSION)
+export type ConsentKind = "datenschutz_kenntnis" | "telefon_beratung" | "email_kontakt" | "whatsapp_kontakt" | "werbung";
 
 export type Intake = {
   request_id?: string; name?: string; phone?: string; email?: string; zip?: string;
   product?: string; customer_type?: string; contact_pref?: string; current_supplier?: string;
   consumption_kwh?: string | number; message?: string; consent_contact?: boolean; consent_marketing?: boolean;
+  consent_privacy?: boolean; consent_phone?: boolean; consent_whatsapp?: boolean; consent_email?: boolean;
   channel?: string; reel_id?: string; utm_source?: string; utm_medium?: string; utm_campaign?: string; utm_content?: string;
   website?: string;   // Honeypot: muss leer bleiben
   started_at?: number; // Zeitpunkt, zu dem das Formular geöffnet wurde (ms)
@@ -33,7 +40,7 @@ export const normEmail = (v: unknown): string | null => {
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 /** Prüft und bereinigt die Eingabe. Liefert entweder { error } oder { row } (ohne Service-Felder). */
-export function validate(b: Intake, now = Date.now()): { error: string; spam?: boolean } | { row: Record<string, unknown> } {
+export function validate(b: Intake, now = Date.now()): { error: string; spam?: boolean } | { row: Record<string, unknown>; consents: ConsentKind[] } {
   if (b.website) return { error: "spam", spam: true };
   if (typeof b.started_at === "number" && now - b.started_at < 3000) return { error: "spam", spam: true };
   const name = clip(b.name, 120);
@@ -48,14 +55,25 @@ export function validate(b: Intake, now = Date.now()): { error: string; spam?: b
   if (pref === "email" && !email) return { error: "Für eine Antwort per E-Mail brauchen wir deine E-Mail-Adresse." };
   const zip = clip(b.zip, 5);
   if (!zip || !/^\d{5}$/.test(zip)) return { error: "Bitte gib eine gültige Postleitzahl an." };
-  if (b.consent_contact !== true) return { error: "Bitte bestätige, dass wir dich zu deiner Anfrage kontaktieren dürfen." };
+  if (b.consent_privacy !== true) return { error: "Bitte bestätige, dass du die Datenschutzhinweise gelesen hast." };
+  // Kontakt-Einwilligung passend zum gewünschten Kontaktweg (getrennte Häkchen; ältere Formulare: consent_contact)
+  const wantPhone = b.consent_phone === true || (b.consent_contact === true && pref === "telefon");
+  const wantWa = b.consent_whatsapp === true || (b.consent_contact === true && pref === "whatsapp");
+  const wantMail = b.consent_email === true || (b.consent_contact === true && pref === "email");
+  if ((pref === "telefon" && !wantPhone) || (pref === "whatsapp" && !wantWa) || (pref === "email" && !wantMail))
+    return { error: "Bitte bestätige, dass wir dich auf dem gewählten Weg zu deiner Anfrage kontaktieren dürfen." };
+  const consents: ConsentKind[] = ["datenschutz_kenntnis"];
+  if (wantPhone && phone) consents.push("telefon_beratung");
+  if (wantWa && phone) consents.push("whatsapp_kontakt");
+  if (wantMail && email) consents.push("email_kontakt");
+  if (b.consent_marketing === true) consents.push("werbung");
   const kwhRaw = clip(b.consumption_kwh, 12);
   const kwh = kwhRaw ? Number(kwhRaw.replace(/\./g, "").replace(",", ".")) : null;
-  const t = new Date(now).toISOString();
   return {
+    consents,
     row: {
       request_id: b.request_id && UUID.test(b.request_id) ? b.request_id : null,
-      channel: CHANNELS.includes(String(b.channel)) ? String(b.channel) : "landingpage",
+      source: SOURCES[String(b.channel)] ?? "powertown_landingpage",
       reel_id: clip(b.reel_id, 80), utm_source: clip(b.utm_source, 80), utm_medium: clip(b.utm_medium, 80),
       utm_campaign: clip(b.utm_campaign, 120), utm_content: clip(b.utm_content, 120),
       name, phone, email, zip,
@@ -65,9 +83,6 @@ export function validate(b: Intake, now = Date.now()): { error: string; spam?: b
       current_supplier: clip(b.current_supplier, 120),
       consumption_kwh: kwh !== null && Number.isFinite(kwh) && kwh >= 0 && kwh < 1e9 ? kwh : null,
       message: clip(b.message, 1000),
-      consent_contact: true, consent_contact_at: t,
-      consent_marketing: b.consent_marketing === true, consent_marketing_at: b.consent_marketing === true ? t : null,
-      consent_text_version: CONSENT_VERSION, consent_source: "Powertown-Tarifcheck-Formular",
       dedupe_key: phone || email,
     },
   };

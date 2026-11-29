@@ -7,7 +7,8 @@
 //    Ratenbegrenzung pro IP-Hash (IP wird nie im Klartext gespeichert).
 //  * Doppelte Absendung (gleiche request_id) erzeugt keinen zweiten Datensatz.
 //  * Gleiche Person (Telefon/E-Mail) mit offener Anfrage → kein neuer Lead, sondern Eintrag "erneute Anfrage".
-//  * Keine automatische Nachricht an den Kunden, keine Weitergabe an Dritte.
+//  * Keine automatische Nachricht an den Kunden (außer später der Double-Opt-in-Mail), keine Weitergabe an Dritte.
+//  * Jede Einwilligung wird einzeln im Register powertown_consents gespeichert (Art, Textfassung, Zeitpunkt, Herkunft).
 //
 // Geheimnisse (nur als Function-Secrets, nie im Repository):
 //   SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY (stellt Supabase automatisch bereit)
@@ -18,9 +19,10 @@
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
 
-import { validate, type Intake } from "./validate.ts";
+import { CONSENT_VERSION, validate, type Intake } from "./validate.ts";
 
-const OPEN = ["neu", "bestaetigt", "kontaktieren", "info_fehlt", "vergleich", "angebot", "wiedervorlage"];
+const OPEN = ["neu", "doi_ausstehend", "wartet_abrechnung", "abrechnung_eingegangen", "abrechnung_pruefung",
+  "vergleich_vorbereitet", "bereit_beratung", "rueckruf_geplant", "kontaktiert", "angebot", "wiedervorlage"];
 
 async function sha256(s: string) {
   const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
@@ -66,6 +68,10 @@ Deno.serve(async (req) => {
   await db.from("powertown_intake_hits").insert({ ip_hash: ipHash });
 
   const row = v.row;
+  const evidence = { source: row.source, reel: row.reel_id, campaign: row.utm_campaign, ip_sha256: ipHash };
+  const saveConsents = (lead: { id: string; ref: string }) => db.from("powertown_consents").insert(v.consents.map((kind) => ({
+    lead_id: lead.id, lead_ref: lead.ref, kind, text_version: CONSENT_VERSION, method: "formular", source: "Powertown-Tarifcheck-Formular",
+    subject: { name: row.name, phone: row.phone, email: row.email }, evidence, created_by: null })));
   // Doppelte Absendung desselben Formulars
   if (row.request_id) {
     const same = await db.from("powertown_leads").select("id").eq("request_id", row.request_id).maybeSingle();
@@ -75,19 +81,24 @@ Deno.serve(async (req) => {
   const prev = await db.from("powertown_leads").select("id,status").eq("dedupe_key", row.dedupe_key).in("status", OPEN)
     .order("created_at", { ascending: false }).limit(1).maybeSingle();
   if (prev.data) {
-    await db.from("powertown_lead_events").insert({ lead_id: prev.data.id, kind: "erneute_anfrage", channel: row.channel as string,
-      note: `Erneute Anfrage über ${row.channel}${row.reel_id ? " (Reel " + row.reel_id + ")" : ""}${row.message ? ": " + row.message : ""}`, created_by: null });
-    await db.from("powertown_leads").update({ updated_at: new Date().toISOString(), ...(row.consent_marketing ? { consent_marketing: true, consent_marketing_at: row.consent_marketing_at } : {}) }).eq("id", prev.data.id);
+    await db.from("powertown_lead_events").insert({ lead_id: prev.data.id, kind: "erneute_anfrage", channel: row.source as string,
+      note: `Erneute Anfrage über ${row.source}${row.reel_id ? " (Reel " + row.reel_id + ")" : ""}${row.message ? ": " + row.message : ""}`, created_by: null });
+    // neue Einwilligungen werden zusätzlich gespeichert (Nachweis je Erteilung)
+    const lead = await db.from("powertown_leads").select("id,ref").eq("id", prev.data.id).single();
+    if (lead.data) await saveConsents(lead.data);
     return out(200, { ok: true });
   }
 
-  const ins = await db.from("powertown_leads").insert(row).select("id").single();
+  const ins = await db.from("powertown_leads").insert(row).select("id,ref").single();
   if (ins.error) {
     if (ins.error.code === "23505") return out(200, { ok: true }); // request_id gleichzeitig zweimal: schon gespeichert
     console.error("powertown-intake insert", ins.error.code); // keine Personendaten ins Protokoll
     return out(500, { ok: false, error: "Deine Anfrage konnte gerade nicht gespeichert werden. Bitte versuche es gleich noch einmal oder schreib uns per E-Mail." });
   }
-  await db.from("powertown_lead_events").insert({ lead_id: ins.data.id, kind: "eingang", channel: row.channel as string,
+  const cons = await saveConsents(ins.data);
+  if (cons.error) console.error("powertown-intake consents", cons.error.code);
+  // Double-Opt-in: Link und Versand folgen, sobald der Mailweg (Microsoft 365) freigegeben ist (powertown_issue_doi).
+  await db.from("powertown_lead_events").insert({ lead_id: ins.data.id, kind: "eingang", channel: row.source as string,
     note: [row.reel_id && "Reel " + row.reel_id, row.utm_campaign && "Kampagne " + row.utm_campaign].filter(Boolean).join(" · ") || null, created_by: null });
   return out(200, { ok: true });
 });

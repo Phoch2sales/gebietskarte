@@ -122,7 +122,8 @@ dialog .db{padding:14px 18px 20px;font-size:.92rem;max-height:70vh;overflow:auto
         </div>
       </details>
       <div class="hp" aria-hidden="true"><label>Website<input type="text" name="website" tabindex="-1" autocomplete="off"></label></div>
-      <label class="chk"><input type="checkbox" name="consent_contact" required><span>Ich möchte, dass P² Sales mich zu dieser Anfrage auf dem gewählten Weg kontaktiert, und habe die <button type="button" class="lnk" data-legal="datenschutz" style="background:none;border:0;padding:0;font:inherit;color:var(--navy2);text-decoration:underline;cursor:pointer">Datenschutzhinweise</button> gelesen. *</span></label>
+      <label class="chk"><input type="checkbox" name="consent_privacy" required><span>Ich habe die <button type="button" class="lnk" data-legal="datenschutz" style="background:none;border:0;padding:0;font:inherit;color:var(--navy2);text-decoration:underline;cursor:pointer">Datenschutzhinweise</button> gelesen. *</span></label>
+      <label class="chk"><input type="checkbox" name="consent_contact" required><span>Ich bin einverstanden, dass P² Sales mich zu dieser Anfrage auf dem oben gewählten Weg (Anruf, WhatsApp oder E-Mail) kontaktiert. Widerruf jederzeit möglich. *</span></label>
       <label class="chk"><input type="checkbox" name="consent_marketing"><span>Freiwillig: Ihr dürft mich auch später über neue Tarife und Aktionen informieren. Jederzeit widerrufbar.</span></label>
       <div class="msg err" id="err" role="alert" hidden></div>
       <button class="go" type="submit" id="go">Tarif checken lassen</button>
@@ -181,11 +182,12 @@ f.addEventListener('submit', async e => {
   if (!/^\d{5}$/.test(v('zip'))) return show('Bitte gib eine gültige Postleitzahl an.');
   if (pref() !== 'email' && v('phone').replace(/\D/g, '').length < 6) return show('Für einen Rückruf oder WhatsApp brauchen wir deine Telefonnummer.');
   if (pref() === 'email' && !/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(v('email'))) return show('Für eine Antwort per E-Mail brauchen wir deine E-Mail-Adresse.');
+  if (!f.consent_privacy.checked) return show('Bitte bestätige, dass du die Datenschutzhinweise gelesen hast.');
   if (!f.consent_contact.checked) return show('Bitte bestätige, dass wir dich zu deiner Anfrage kontaktieren dürfen.');
   const body = { ...src, request_id: requestId, started_at: startedAt, name: v('name'), zip: v('zip'), phone: v('phone'), email: v('email'),
     customer_type: f.customer_type.value, product: f.product.value, contact_pref: pref(), current_supplier: v('current_supplier'),
     consumption_kwh: v('consumption_kwh'), message: v('message'), website: v('website'),
-    consent_contact: f.consent_contact.checked, consent_marketing: f.consent_marketing.checked };
+    consent_privacy: f.consent_privacy.checked, consent_contact: f.consent_contact.checked, consent_marketing: f.consent_marketing.checked };
   go.disabled = true; go.textContent = 'Wird gesendet …';
   try {
     const r = await fetch(ENDPOINT, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: SB_KEY }, body: JSON.stringify(body) });
