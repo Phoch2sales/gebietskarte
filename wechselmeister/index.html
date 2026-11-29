@@ -287,6 +287,7 @@ function progress() {
 const QS = new URLSearchParams(location.search);
 const VM = QS.has('vertreter'); // Tarifrechner für Vertreter (aus dem MultiTool)
 const EMBED = VM && QS.has('embed');
+const PUBLIC_OPEN = false; // Öffentliche Bestellung pausiert, bis Vollmacht (keine Automatik) und echte Tarife umgebaut sind. Erst auf Florians Signal auf true setzen.
 const VM_OPEN = false; // Tarifrechner für Vertreter: erst auf Florians Signal auf true setzen (bis dahin nur Admin) // im MultiTool eingebettet: ohne Kopf und Fuß
 const V = { me: null, prov: {}, view: 'calc', mine: null };
 function renderPublic() {
@@ -869,6 +870,16 @@ function integView() {
     }));
 }
 
+function pausedView() {
+  const app = $('app'); app.textContent = '';
+  app.append(h('div', { class: 'card', style: 'max-width:620px;margin:28px auto;text-align:center' },
+    h('p', { class: 'kicker' }, 'P² Sales – Dein Wechselmeister'),
+    h('h1', {}, 'Wir bauen gerade um'),
+    h('p', { class: 'lead', style: 'margin:0 auto 18px' }, 'Der Online-Tarifcheck ist vorübergehend pausiert. Bis dahin beraten wir dich gern persönlich – du sprichst mit einem echten Menschen, und du entscheidest.'),
+    h('p', {}, h('b', {}, 'E-Mail: '), h('a', { href: 'mailto:f.pfeufer@phoch2sales.de' }, 'f.pfeufer@phoch2sales.de')),
+    h('p', {}, h('b', {}, 'WhatsApp: '), h('a', { href: 'https://wa.me/491606673940' }, '0160 667 3940'))));
+}
+
 /* ================= Start ================= */
 function route() {
   const tok = new URLSearchParams(location.search).get('bestaetigen');
@@ -879,6 +890,7 @@ function route() {
   else if (tok && /^[0-9a-f-]{36}$/i.test(tok)) confirmView(tok);
   else if (location.hash === '#admin') renderAdmin();
   else if (VM) vInit();
+  else if (!PUBLIC_OPEN) pausedView();
   else renderPublic();
 }
 window.addEventListener('hashchange', route);
