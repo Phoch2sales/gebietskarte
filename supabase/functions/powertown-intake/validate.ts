@@ -1,6 +1,6 @@
 // Reine Prüf- und Bereinigungslogik (ohne Datenbank), damit sie separat getestet werden kann.
 
-export const CONSENT_VERSION = "pt-kontakt-2026-11-22";
+export const CONSENT_VERSION = "pt-kontakt-2026-11-29"; // Datenschutz-Kenntnisnahme und Kontakt-Einwilligung getrennt
 
 // Herkunft laut Formular/Link → Leadquelle im CRM
 const SOURCES: Record<string, string> = {
