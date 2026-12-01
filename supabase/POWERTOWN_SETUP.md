@@ -1,6 +1,12 @@
-# Powertown-CRM – Einrichtung (Entwurf, noch nicht live)
+# Powertown-CRM – Einrichtung
 
-Nichts davon ist aktiv, bevor Florian es ausdrücklich freigibt. Stand: 29.11.2026, Fassung 2.
+**Stand 01.12.2026: technisch eingerichtet, für Kunden geschlossen.**
+- Datenbank: `powertown_leads.sql` und `wechselmeister_freigabe.sql` ausgeführt (Sicherung vorher: Daten + Struktur, 01.12.2026).
+- Edge Functions: `powertown-intake`, `powertown-upload`, `admin-user-access` bereitgestellt; `wechselmeister-sync` prüft vor jeder Übermittlung `wm_transfer_allowed`.
+- Secrets: `ALLOWED_ORIGINS`, `IP_HASH_SALT` gesetzt.
+- MultiTool (main) aktualisiert.
+- Systemtest mit erfundenem Kunden von Anfrage bis Abschluss bestanden; Testdaten entfernt.
+- **Tarifcheck-Formular geschlossen** (`powertown_settings.intake_open = false`). Öffnen erst nach juristischer Freigabe: MultiTool → Powertown → Einstellungen.
 
 ## Was dieser Branch enthält
 | Teil | Datei | Zweck |
