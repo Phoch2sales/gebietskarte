@@ -12,7 +12,7 @@
 main{max-width:560px;margin:0 auto;padding:28px 18px 60px}h1{font-size:1.35rem;color:var(--navy);margin:.2em 0 .6em}
 .card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:18px;margin:14px 0}
 .btn{display:inline-block;border:0;border-radius:10px;padding:12px 18px;font:inherit;font-weight:700;cursor:pointer;background:var(--navy);color:#fff}
-.btn:disabled{opacity:.5;cursor:default}.ok{color:var(--ok);font-weight:700}.bad{color:var(--bad);font-weight:700}
+.btn:disabled{opacity:.5;cursor:default}a.btn{text-decoration:none}.ok{color:var(--ok);font-weight:700}.bad{color:var(--bad);font-weight:700}
 footer{font-size:.85rem;color:#5b6675;margin-top:30px}footer a{color:inherit}
 </style>
 </head>
@@ -39,7 +39,12 @@ go.addEventListener('click', async () => {
   try {
     const r = await fetch(RPC, { method: 'POST', headers: { apikey: KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ p_token: tok }) });
     const d = await r.json();
-    if (d && d.ok) { document.getElementById('box').innerHTML = '<p class="ok">Danke, deine Anfrage ist bestätigt.</p><p>Wir melden uns persönlich bei dir. Ein Anbieterwechsel findet nur statt, wenn du nach unserem Gespräch einem konkreten Tarif ausdrücklich zustimmst.</p>'; }
+    if (d && d.ok) {
+      const up = /^[0-9a-f]{64}$/.test(d.upload || '') ? new URL('upload.html#t=' + d.upload, location.href).href : '';
+      document.getElementById('box').innerHTML = '<p class="ok">Danke, deine Anfrage ist bestätigt.</p>' +
+        (up ? '<p><b>Letzter Schritt:</b> Mach ein Foto von deiner Jahresabrechnung – dann können wir sofort vergleichen.</p><p><a class="btn" href="' + up + '">📷 Rechnung hochladen</a></p><p><small>Gerade keine Rechnung zur Hand? Dann tippe dort auf „Später nachreichen“.</small></p>' : '') +
+        '<p>Wir melden uns persönlich bei dir. Ein Anbieterwechsel findet nur statt, wenn du nach unserem Gespräch einem konkreten Tarif ausdrücklich zustimmst.</p>';
+    }
     else if (d && d.expired) msg.innerHTML = '<span class="bad">Der Link ist abgelaufen.</span> Schreib uns kurz an f.pfeufer@phoch2sales.de, dann schicken wir dir einen neuen.';
     else msg.innerHTML = '<span class="bad">Der Link ist ungültig oder wurde schon benutzt.</span>';
   } catch (e) { go.disabled = false; msg.innerHTML = '<span class="bad">Verbindung fehlgeschlagen.</span> Bitte versuche es gleich noch einmal.'; }

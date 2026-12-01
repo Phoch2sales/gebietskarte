@@ -59,6 +59,11 @@ Deno.serve(async (req) => {
     if (f.error) return out(500, { ok: false, error: "Bitte versuche es gleich noch einmal." });
     return out(200, f.data);
   }
+  if (action === "later") {
+    const l = await db.rpc("powertown_upload_later", { p_token: token });
+    if (l.error) return out(500, { ok: false, error: "Bitte versuche es gleich noch einmal." });
+    return out(200, l.data);
+  }
   if (action !== "upload") return out(400, { ok: false, error: "Ungültige Anfrage." });
 
   const file = form.get("file");

@@ -66,7 +66,10 @@ insert into t.vars select 'doi', substr(t.run(format('select public.powertown_is
 select t.check('11 Nur Hash gespeichert', (select (doi_token_hash <> (select v from t.vars where k = 'doi'))::text from public.powertown_leads where name = 'Erika Test'), 'true');
 select t.check('12 Status DOI ausstehend', (select status from public.powertown_leads where name = 'Erika Test'), 'doi_ausstehend');
 select t.check('13 Falscher Schlüssel', t.run($q$ select public.powertown_confirm_doi(repeat('a', 64))::text $q$, 'anon'), 'OK:{"ok": false}');
-select t.check('14 Bestätigung anonym', t.run(format('select public.powertown_confirm_doi(%L)::text', (select v from t.vars where k = 'doi')), 'anon'), 'OK:{"ok": true}');
+insert into t.vars select 'up0', substr(t.run(format($q$ select public.powertown_confirm_doi(%L)->>'upload' $q$, (select v from t.vars where k = 'doi')), 'anon'), 4);
+select t.check('14 Bestätigung anonym liefert Upload-Link', (select v from t.vars where k = 'up0'), '________________________________________________________________');
+select t.check('14a Rechnung später', t.run(format($q$ select public.powertown_upload_later(%L)->>'ok' $q$, (select v from t.vars where k = 'up0')), 'service_role', null, true), 'OK:true');
+select t.check('14b Hinweis Rechnung später', (select count(*)::text from public.powertown_notifications where kind = 'abrechnung_spaeter'), '1');
 select t.check('15 Schlüssel nur einmal', t.run(format('select public.powertown_confirm_doi(%L)::text', (select v from t.vars where k = 'doi')), 'anon'), 'OK:{"ok": false}');
 select t.check('16 Status wartet auf Abrechnung', (select status from public.powertown_leads where name = 'Erika Test'), 'wartet_abrechnung');
 select t.check('17 Einwilligungen bestätigt', (select count(*)::text from public.powertown_consents where confirmed_at is not null and confirm_method = 'doi_email'), '3');

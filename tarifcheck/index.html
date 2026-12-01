@@ -195,7 +195,7 @@ f.addEventListener('submit', async e => {
     if (!r.ok || !j.ok) throw new Error(j.error || 'Deine Anfrage konnte gerade nicht gesendet werden. Bitte versuche es gleich noch einmal.');
     const box = document.getElementById('box'); box.textContent = '';
     const d = document.createElement('div'); d.className = 'done';
-    d.innerHTML = '<h2>Danke, deine Anfrage ist da!</h2><p>Wir melden uns auf dem Weg, den du gewählt hast. Das kann je nach Aufkommen etwas dauern – deine Anfrage geht nicht verloren.</p>';
+    d.innerHTML = '<h2>Danke, deine Anfrage ist da!</h2><p><b>So geht es weiter:</b></p><ol><li>Du bekommst eine E-Mail von uns. Bitte tippe dort auf den Bestätigungslink.</li><li>Danach ein Foto deiner Jahresabrechnung hochladen – oder später nachreichen.</li><li>Wir rufen dich an und gehen alles in Ruhe mit dir durch.</li></ol><p><small>Keine E-Mail da? Schau kurz im Spam-Ordner nach. Deine Anfrage geht nicht verloren.</small></p>';
     box.append(d); box.scrollIntoView({ block: 'start', behavior: 'smooth' });
   } catch (x) {
     show(x.message || 'Verbindung fehlgeschlagen. Bitte prüfe dein Internet und versuche es noch einmal.');

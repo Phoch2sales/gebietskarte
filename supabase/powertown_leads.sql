@@ -85,6 +85,8 @@ create table if not exists public.powertown_leads (
   delete_after         date,
   constraint powertown_contact_way check (phone is not null or email is not null)
 );
+alter table public.powertown_leads add column if not exists docs_later_at timestamptz;   -- Kunde hat „Rechnung reiche ich später nach“ gewählt
+
 -- Angaben für die Übergabe an den Partner (erst nach der Beratung erfassen)
 alter table public.powertown_leads
   add column if not exists street       text check (street is null or length(street) <= 120),
@@ -184,13 +186,16 @@ on conflict (id) do update set public = false, file_size_limit = excluded.file_s
 create table if not exists public.powertown_notifications (
   id         uuid primary key default gen_random_uuid(),
   created_at timestamptz not null default now(),
-  kind       text not null check (kind in ('neue_anfrage','doi_bestaetigt','abrechnung_eingegangen','beratungsbereit',
-                                           'rueckruf_faellig','frist','wiedervorlage','widerruf')),
+  kind       text not null,
   lead_ref   text,
   sent_at    timestamptz,
   attempts   integer not null default 0
 );
 create index if not exists powertown_notifications_open on public.powertown_notifications (created_at) where sent_at is null;
+alter table public.powertown_notifications drop constraint if exists powertown_notifications_kind_check;
+alter table public.powertown_notifications add constraint powertown_notifications_kind_check check (kind in (
+  'neue_anfrage','doi_bestaetigt','abrechnung_eingegangen','abrechnung_spaeter','abrechnung_fehlt','beratungsbereit',
+  'rueckruf_faellig','frist','wiedervorlage','widerruf'));
 
 -- =====================================================================================================
 -- Kosten (für Wirtschaftlichkeit; Plan und Ist getrennt)
@@ -417,10 +422,11 @@ begin
   return v_tok;
 end $$;
 
--- Double-Opt-in bestätigen (vom Kunden über den Link; anonym aufrufbar, Schlüssel ist einmalig)
+-- Double-Opt-in bestätigen (vom Kunden über den Link; anonym aufrufbar, Schlüssel ist einmalig).
+-- Fehlen noch Unterlagen, entsteht dabei gleich ein Upload-Link, damit der Kunde in einem Zug weitermachen kann.
 create or replace function public.powertown_confirm_doi(p_token text) returns jsonb
 language plpgsql security definer set search_path to '' as $$
-declare l public.powertown_leads%rowtype; v_hdr json;
+declare l public.powertown_leads%rowtype; v_hdr json; v_up text; v_days int;
 begin
   if p_token is null or p_token !~ '^[0-9a-f]{64}$' then return jsonb_build_object('ok', false); end if;
   select * into l from public.powertown_leads where doi_token_hash = public.powertown_hash(p_token) for update;
@@ -437,7 +443,15 @@ begin
   where lead_id = l.id and method = 'formular' and confirmed_at is null and revoked_at is null;
   insert into public.powertown_lead_events (lead_id, kind, note, created_by) values (l.id, 'doi', 'Double-Opt-in bestätigt', null);
   perform public.powertown_notify('doi_bestaetigt', l.ref);
-  return jsonb_build_object('ok', true);
+  if l.docs_status <> 'vollstaendig' then
+    select upload_valid_days into v_days from public.powertown_settings where id = 1;
+    update public.powertown_upload_links set revoked_at = now() where lead_id = l.id and revoked_at is null and finished_at is null;
+    v_up := public.powertown_new_token();
+    insert into public.powertown_upload_links (lead_id, token_hash, expires_at, created_by)
+    values (l.id, public.powertown_hash(v_up), now() + make_interval(days => coalesce(v_days, 7)), null);
+    insert into public.powertown_lead_events (lead_id, kind, note, created_by) values (l.id, 'upload', 'Upload-Link nach Bestätigung erstellt', null);
+  end if;
+  return jsonb_build_object('ok', true, 'upload', v_up);
 end $$;
 
 -- Upload-Link erzeugen (gibt den Schlüssel EINMAL zurück)
@@ -504,6 +518,22 @@ begin
   return jsonb_build_object('ok', true, 'files', v_n);
 end $$;
 
+-- Für die Upload-Edge-Function: Kunde reicht die Abrechnung später nach (Link bleibt gültig)
+create or replace function public.powertown_upload_later(p_token text) returns jsonb
+language plpgsql security definer set search_path to '' as $$
+declare v_link uuid; v_lead uuid; v_ref text; v_exp timestamptz;
+begin
+  v_link := public.powertown_upload_check(p_token);
+  if v_link is null then return jsonb_build_object('ok', false); end if;
+  select lead_id, expires_at into v_lead, v_exp from public.powertown_upload_links where id = v_link;
+  update public.powertown_leads set docs_later_at = coalesce(docs_later_at, now()) where id = v_lead returning ref into v_ref;
+  if not exists (select 1 from public.powertown_lead_events where lead_id = v_lead and kind = 'upload' and note like 'Kunde reicht%' and created_at > now() - interval '1 day') then
+    insert into public.powertown_lead_events (lead_id, kind, note, created_by) values (v_lead, 'upload', 'Kunde reicht die Abrechnung später nach', null);
+    perform public.powertown_notify('abrechnung_spaeter', v_ref);
+  end if;
+  return jsonb_build_object('ok', true, 'expires_at', v_exp);
+end $$;
+
 -- Fällige Rückrufe, Fristen und Wiedervorlagen als Benachrichtigung vormerken (täglich aufrufen; ohne pg_cron per Knopf)
 create or replace function public.powertown_plan_notifications() returns integer
 language plpgsql security definer set search_path to '' as $$
@@ -525,6 +555,11 @@ begin
   select 'wiedervorlage', l.ref from public.powertown_leads l
   where l.next_due <= current_date and l.status not in ('abgeschlossen','kein_abschluss','storniert')
     and not exists (select 1 from public.powertown_notifications x where x.kind = 'wiedervorlage' and x.lead_ref = l.ref and x.created_at > now() - interval '20 hours');
+  get diagnostics k = row_count; n := n + k;
+  insert into public.powertown_notifications (kind, lead_ref)
+  select 'abrechnung_fehlt', l.ref from public.powertown_leads l
+  where l.status in ('doi_ausstehend','wartet_abrechnung') and l.docs_status = 'fehlt' and l.created_at < now() - interval '2 days'
+    and not exists (select 1 from public.powertown_notifications x where x.kind = 'abrechnung_fehlt' and x.lead_ref = l.ref and x.created_at > now() - interval '3 days');
   get diagnostics k = row_count; n := n + k;
   return n;
 end $$;
@@ -688,7 +723,7 @@ do $$ declare f text; begin
   foreach f in array array['powertown_is_service()','powertown_new_token()','powertown_hash(text)','powertown_notify(text,text)',
     'powertown_valid_consent(uuid,text)','powertown_add_consent(uuid,text,text,text,text)','powertown_revoke_consent(uuid,text)',
     'powertown_issue_doi(uuid)','powertown_confirm_doi(text)','powertown_create_upload_link(uuid)','powertown_revoke_upload_link(uuid)',
-    'powertown_upload_check(text)','powertown_upload_register(text,text,text,integer,text)','powertown_upload_finish(text)',
+    'powertown_upload_check(text)','powertown_upload_register(text,text,text,integer,text)','powertown_upload_finish(text)','powertown_upload_later(text)',
     'powertown_plan_notifications()','powertown_purge()','powertown_stats(date,date)',
     'powertown_leads_guard()','powertown_leads_after_insert()','powertown_events_guard()','powertown_consents_guard()','powertown_log_status()']
   loop execute format('revoke all on function public.%s from public, anon, authenticated', f); end loop;
@@ -699,6 +734,6 @@ grant execute on function public.powertown_valid_consent(uuid,text), public.powe
   public.powertown_stats(date,date) to authenticated;
 grant execute on function public.powertown_confirm_doi(text) to anon, authenticated;
 grant execute on function public.powertown_upload_check(text), public.powertown_upload_register(text,text,text,integer,text),
-  public.powertown_upload_finish(text), public.powertown_issue_doi(uuid), public.powertown_plan_notifications(),
+  public.powertown_upload_finish(text), public.powertown_upload_later(text), public.powertown_issue_doi(uuid), public.powertown_plan_notifications(),
   public.powertown_revoke_consent(uuid,text), public.powertown_purge() to service_role;
 -- Optional, sobald pg_cron aktiv ist: select cron.schedule('powertown-taeglich', '15 6 * * *', 'select public.powertown_plan_notifications(); select public.powertown_purge();');

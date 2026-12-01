@@ -22,8 +22,8 @@ footer{font-size:.85rem;color:#5b6675;margin-top:30px}footer a{color:inherit}
 <main>
   <h1>Deine Abrechnung hochladen</h1>
   <div class="card" id="intro">
-    <p>Damit wir deinen Tarif prüfen können, brauchen wir deine letzte Jahresabrechnung von Strom und/oder Gas. Am wichtigsten sind die Seiten mit Verbrauch, Preisen, Vertragslaufzeit und Zählernummer.</p>
-    <ul><li>Fotos mit dem Handy oder PDF-Dateien, je höchstens 15 MB</li><li>Bitte keine Kontoauszüge oder Ausweise</li><li>Der Link gilt 7 Tage und nur für dich</li></ul>
+    <p><b>Mach einfach ein Foto von deiner letzten Jahresabrechnung</b> (Strom und/oder Gas). Am wichtigsten ist die Seite mit Verbrauch und Preisen.</p>
+    <p><small>Keine Rechnung zur Hand? Kein Problem – tippe unten auf „Später nachreichen“. Der Link gilt 7 Tage.</small></p>
   </div>
   <div class="card" id="app"><p>Prüfe deinen Link …</p></div>
   <p><small>Deine Unterlagen liegen in einem geschützten Speicher in der EU und sind nur für P² Sales zur Tarifprüfung sichtbar. Sie werden nicht an Dritte weitergegeben, solange du keinem Wechsel zustimmst. Mehr dazu in den <a href="https://www.phoch2sales.de/datenschutz" rel="noopener">Datenschutzhinweisen</a>.</small></p>
@@ -35,7 +35,7 @@ footer{font-size:.85rem;color:#5b6675;margin-top:30px}footer a{color:inherit}
 const FN = 'https://exffdaiwysgcjinjkkfb.supabase.co/functions/v1/powertown-upload';
 const KEY = 'sb_publishable_y8uRMV-ZZwJEbwsv0UbsVA_VwybfSsv';
 const tok = (new URLSearchParams(location.hash.slice(1))).get('t') || '';
-history.replaceState(null, '', location.pathname); // Schlüssel nicht im Verlauf lassen
+// Der Link bleibt in der Adresszeile, damit der Kunde die Seite später wieder öffnen kann (gilt 7 Tage, nur für Uploads).
 const app = document.getElementById('app');
 const done = []; let before = 0;
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -49,12 +49,13 @@ const fail = t => { app.innerHTML = '<p class="bad">' + esc(t) + '</p><p>Melde d
 function draw(msg) {
   app.innerHTML = '<p><b>Hochgeladen:</b> ' + (done.length ? done.length + ' Datei(en)' : 'noch nichts') + '</p>' +
     (done.length ? '<ul>' + done.map(n => '<li>✓ ' + esc(n) + '</li>').join('') + '</ul>' : '') +
-    '<label class="btn" for="cam">Abrechnung fotografieren</label><label class="btn sec" for="pick">Datei auswählen</label>' +
+    '<label class="btn" for="cam">📷 Foto machen</label><label class="btn sec" for="pick">Datei auswählen</label>' +
     '<input type="file" id="cam" accept="image/*" capture="environment"><input type="file" id="pick" accept="application/pdf,image/jpeg,image/png,image/heic,image/heif" multiple>' +
     '<p id="msg" role="status">' + (msg || '') + '</p>' +
-    (done.length || before ? '<button class="btn" id="fin" type="button">Fertig – Unterlagen abschicken</button>' : '');
+    (done.length || before ? '<button class="btn" id="fin" type="button">Fertig – abschicken</button>' : '<button class="btn sec" id="later" type="button">Später nachreichen</button>');
   for (const id of ['cam', 'pick']) document.getElementById(id).addEventListener('change', ev => send([...ev.target.files]));
   const fin = document.getElementById('fin'); if (fin) fin.addEventListener('click', finish);
+  const lt = document.getElementById('later'); if (lt) lt.addEventListener('click', later);
 }
 async function send(files) {
   const msg = document.getElementById('msg');
@@ -67,6 +68,14 @@ async function send(files) {
       else { draw('<span class="bad">' + esc(d.error || 'Hochladen fehlgeschlagen.') + '</span>'); if (/abgelaufen|ungültig/.test(d.error || '')) return fail(d.error); }
     } catch (e) { draw('<span class="bad">Verbindung fehlgeschlagen. Bitte versuche es noch einmal.</span>'); }
   }
+}
+async function later() {
+  try {
+    const d = await call({ action: 'later' });
+    if (!d.ok) return fail('Der Link ist nicht mehr gültig.');
+    const bis = d.expires_at ? new Date(d.expires_at).toLocaleDateString('de-DE') : 'in 7 Tagen';
+    app.innerHTML = '<p class="ok">Alles klar, kein Problem.</p><p>Du kannst diese Seite bis ' + esc(bis) + ' jederzeit wieder öffnen – am besten jetzt als Lesezeichen speichern. Wir rufen dich trotzdem schon an.</p><p><button class="btn sec" type="button" onclick="location.reload()">Doch jetzt hochladen</button></p>';
+  } catch (e) { document.getElementById('msg').innerHTML = '<span class="bad">Verbindung fehlgeschlagen.</span>'; }
 }
 async function finish() {
   const b = document.getElementById('fin'); b.disabled = true;

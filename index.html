@@ -2697,7 +2697,7 @@ const PT_PREF = { telefon: 'Anruf', whatsapp: 'WhatsApp', email: 'E-Mail' };
 const PT_CONS = { datenschutz_kenntnis: 'Datenschutz gelesen', telefon_beratung: 'Anruf', email_kontakt: 'E-Mail', whatsapp_kontakt: 'WhatsApp', werbung: 'Werbung' };
 const PT_PARTNER = { stromkreis: 'Stromkreis', '4motions': '4Motions (stromschalten.de)', sonstige: 'Sonstige' };
 const PT_CST = { beantragt: 'Beantragt', bestaetigt: 'Bestätigt', beliefert: 'Beliefert', abgelehnt: 'Abgelehnt', storniert: 'Storniert', gekuendigt: 'Gekündigt' };
-const PT_NOTE = { neue_anfrage: 'Neue Anfrage', doi_bestaetigt: 'Anfrage bestätigt', abrechnung_eingegangen: 'Abrechnung eingegangen', beratungsbereit: 'Bereit zur Beratung',
+const PT_NOTE = { neue_anfrage: 'Neue Anfrage', doi_bestaetigt: 'Anfrage bestätigt', abrechnung_eingegangen: 'Abrechnung eingegangen', abrechnung_spaeter: 'Rechnung kommt später – trotzdem anrufen', abrechnung_fehlt: 'Abrechnung fehlt seit 2 Tagen – kurz anrufen?', beratungsbereit: 'Bereit zur Beratung',
   rueckruf_faellig: 'Rückruf fällig', frist: 'Frist läuft ab', wiedervorlage: 'Wiedervorlage', widerruf: 'Widerruf' };
 const PT_TEXT_VERSION = 'V2-2026-12-ENTWURF';
 const ptSt = k => PT_ST.find(x => x[0] === k) || PT_ST[0];
@@ -2712,6 +2712,7 @@ const ptErr = e => (e && e.message ? e.message : String(e || 'Unbekannter Fehler
 async function ptLoad() {
   if (!sb || !me || !isAdmin()) return;
   pt.busy = true; renderLead();
+  await sb.rpc('powertown_plan_notifications').then(() => {}, () => {}); // Rückrufe, Fristen, fehlende Abrechnungen vormerken (ohne Zeitplaner)
   const [l, s, n] = await Promise.all([
     sb.from('powertown_leads_overview').select('*').order('created_at', { ascending: false }).limit(2000),
     sb.from('powertown_settings').select('*').eq('id', 1).maybeSingle(),
@@ -2733,7 +2734,8 @@ function ptFlags(r) {
     h('span', { class: r.may_call ? 'hr-pos' : 'hr-muted', title: 'Anruf erlaubt' }, (r.may_call ? '✓' : '✗') + ' Anruf'),
     h('span', { class: r.may_whatsapp ? 'hr-pos' : 'hr-muted' }, (r.may_whatsapp ? '✓' : '✗') + ' WhatsApp'),
     h('span', { class: r.may_email ? 'hr-pos' : 'hr-muted' }, (r.may_email ? '✓' : '✗') + ' E-Mail'),
-    h('span', { class: r.docs_status === 'vollstaendig' ? 'hr-pos' : r.docs_status === 'teilweise' ? '' : 'hr-muted' }, PT_DOCS[r.docs_status] || ''));
+    h('span', { class: r.docs_status === 'vollstaendig' ? 'hr-pos' : r.docs_status === 'teilweise' ? '' : 'hr-muted' }, PT_DOCS[r.docs_status] || ''),
+    r.docs_later_at && r.docs_status === 'fehlt' ? h('span', null, 'Rechnung kommt später') : null);
 }
 function ptDueTxt(r) {
   const t = today();
