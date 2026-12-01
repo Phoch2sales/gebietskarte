@@ -580,7 +580,8 @@ end $$;
 -- =====================================================================================================
 -- Übersicht für Liste und Kanban (Hervorhebungen werden in der Datenbank berechnet)
 -- =====================================================================================================
-create or replace view public.powertown_leads_overview with (security_invoker = true) as
+drop view if exists public.powertown_leads_overview;   -- neu anlegen, falls Spalten hinzugekommen sind (enthält keine eigenen Daten)
+create view public.powertown_leads_overview with (security_invoker = true) as
 select l.*,
   (l.status not in ('abgeschlossen','kein_abschluss','storniert')
      and (l.callback_at < now() or l.next_due < current_date)) as overdue,
