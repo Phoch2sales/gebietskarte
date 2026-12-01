@@ -29,7 +29,8 @@ alter table public.powertown_settings
   add column if not exists phone_requires_doi  boolean not null default true,  -- Telefonkontakt erst nach bestätigtem Double-Opt-in
   add column if not exists consent_valid_days  integer not null default 365 check (consent_valid_days between 30 and 1825),
   add column if not exists doi_valid_days      integer not null default 7  check (doi_valid_days between 1 and 30),
-  add column if not exists upload_valid_days   integer not null default 7  check (upload_valid_days between 1 and 30);
+  add column if not exists upload_valid_days   integer not null default 7  check (upload_valid_days between 1 and 30),
+  add column if not exists intake_open         boolean not null default false; -- Tarifcheck-Formular nimmt erst Anfragen an, wenn Florian es öffnet
 insert into public.powertown_settings (id) values (1) on conflict (id) do nothing;
 
 -- =====================================================================================================

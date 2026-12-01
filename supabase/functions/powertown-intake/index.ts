@@ -59,6 +59,10 @@ Deno.serve(async (req) => {
 
   const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
 
+  // Schalter im MultiTool (Einstellungen): Solange geschlossen, wird nichts angenommen oder gespeichert.
+  const st = await db.from("powertown_settings").select("intake_open").eq("id", 1).maybeSingle();
+  if (!st.data || !st.data.intake_open) return out(503, { ok: false, error: "Der Tarifcheck ist gerade noch nicht geöffnet. Bitte versuche es in ein paar Tagen wieder." });
+
   // Ratenbegrenzung: max. 5 Anfragen pro IP-Hash und Stunde
   const ip = (req.headers.get("x-forwarded-for") || "").split(",")[0].trim() || "unbekannt";
   const ipHash = await sha256((Deno.env.get("IP_HASH_SALT") || "") + ip);

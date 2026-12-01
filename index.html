@@ -2927,6 +2927,12 @@ function ptSettings() {
     h('div', { class: 'hr-card' }, h('span', null, s.owner_id ? (s.owner_id === me.id ? h('b', null, 'Neue Powertown-Leads gehen an dich.') : 'Neue Leads gehen an einen anderen Admin.') : h('b', { class: 'hr-neg' }, 'Noch kein Standard-Zuständiger eingetragen.')),
       h('small', { class: 'hr-muted' }, 'Zuständig kann nur ein Admin (Geschäftsführer) sein. Eine Verteilung an Vertreter ist in der Datenbank gesperrt.'),
       s.owner_id !== me.id ? h('div', { class: 'hr-act' }, h('button', { class: 'btn', type: 'button', onclick: () => ptSaveSet({ owner_id: me.id }) }, 'Ich bin zuständig')) : null),
+    h('h3', null, 'Tarifcheck-Formular'),
+    h('div', { class: 'hr-card' }, h('span', null, s.intake_open ? h('b', { class: 'hr-pos' }, 'GEÖFFNET – die Tarifcheck-Seite nimmt Anfragen an.') : h('b', null, 'GESCHLOSSEN – die Seite nimmt keine Anfragen an.')),
+      h('small', { class: 'hr-muted' }, 'Erst öffnen, wenn die Texte juristisch freigegeben sind. Zum Testen kurz öffnen und danach wieder schließen.'),
+      h('div', { class: 'hr-act' }, s.intake_open
+        ? h('button', { class: 'btn danger', type: 'button', onclick: () => ptSaveSet({ intake_open: false }) }, 'Formular schließen')
+        : h('button', { class: 'btn', type: 'button', onclick: () => { if (confirm('Tarifcheck-Formular öffnen? Ab jetzt werden Anfragen angenommen und gespeichert.')) ptSaveSet({ intake_open: true }); } }, 'Formular öffnen'))),
     h('h3', null, 'Einwilligungen'),
     h('div', { class: 'hr-card' }, h('span', null, s.phone_requires_doi ? h('b', null, 'Anruf erst nach bestätigter Anfrage (Double-Opt-in).') : h('b', { class: 'hr-neg' }, 'Anruf auch ohne bestätigte Anfrage erlaubt.')),
       h('small', { class: 'hr-muted' }, `Einwilligungen gelten ${s.consent_valid_days || 365} Tage ab Erteilung. Bestätigungslinks ${s.doi_valid_days || 7} Tage, Upload-Links ${s.upload_valid_days || 7} Tage. Änderungen nur nach juristischer Prüfung.`),
