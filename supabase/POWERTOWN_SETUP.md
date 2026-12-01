@@ -29,7 +29,7 @@ Florian berät am Telefon, ist dabei im Portal (Stromkreis oder 4Motions) eingel
 - Benachrichtigungen enthalten nur die Lead-Referenz, keine Namen oder Telefonnummern.
 
 ## Noch offen (nächste Schritte)
-1. Upload-Seite für Kunden (`tarifcheck/upload.html`) mit Edge Function – die Links lassen sich schon erzeugen, die Seite fehlt noch.
+1. Upload: `tarifcheck/upload.html` + Edge Function `powertown-upload` (Dateityp am Inhalt geprüft, PDFs mit JavaScript abgelehnt) – bereitstellen mit `supabase functions deploy powertown-upload --no-verify-jwt`.
 2. Schnittstelle zu Stromkreis / 4Motions: bis dahin Übergabe-Paket (kopieren) und Abschluss von Hand erfassen; API oder Datei-Import, sobald der Partner eine Beschreibung liefert.
 3. Mailversand (Double-Opt-in, Upload-Link, Benachrichtigungen an Florian) über Microsoft 365 – Kosten vorher klären.
 4. Tägliche Aufgaben (Fristen, Rückrufe, Löschfrist): pg_cron ist nicht installiert; bis dahin per Knopf.

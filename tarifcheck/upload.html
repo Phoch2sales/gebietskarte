@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Abrechnung hochladen – P² Sales</title>
+<style>
+:root{--navy:#0d2c54;--line:#d8dee6;--ok:#1f7a3f;--bad:#b42318}
+*{box-sizing:border-box}body{margin:0;font:16px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#1b2430;background:#f4f6f9}
+main{max-width:560px;margin:0 auto;padding:28px 18px 60px}h1{font-size:1.35rem;color:var(--navy);margin:.2em 0 .6em}
+.card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:18px;margin:14px 0}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:48px;border:0;border-radius:10px;padding:12px 18px;font:inherit;font-weight:700;cursor:pointer;background:var(--navy);color:#fff;margin:4px 8px 4px 0}
+.btn.sec{background:#fff;color:var(--navy);border:1px solid var(--line)}.btn:disabled{opacity:.5;cursor:default}
+.ok{color:var(--ok);font-weight:700}.bad{color:var(--bad);font-weight:700}small{color:#5b6675}
+ul{padding-left:1.2em}li{margin:4px 0}input[type=file]{position:absolute;left:-9999px}
+footer{font-size:.85rem;color:#5b6675;margin-top:30px}footer a{color:inherit}
+</style>
+</head>
+<body>
+<main>
+  <h1>Deine Abrechnung hochladen</h1>
+  <div class="card" id="intro">
+    <p>Damit wir deinen Tarif prüfen können, brauchen wir deine letzte Jahresabrechnung von Strom und/oder Gas. Am wichtigsten sind die Seiten mit Verbrauch, Preisen, Vertragslaufzeit und Zählernummer.</p>
+    <ul><li>Fotos mit dem Handy oder PDF-Dateien, je höchstens 15 MB</li><li>Bitte keine Kontoauszüge oder Ausweise</li><li>Der Link gilt 7 Tage und nur für dich</li></ul>
+  </div>
+  <div class="card" id="app"><p>Prüfe deinen Link …</p></div>
+  <p><small>Deine Unterlagen liegen in einem geschützten Speicher in der EU und sind nur für P² Sales zur Tarifprüfung sichtbar. Sie werden nicht an Dritte weitergegeben, solange du keinem Wechsel zustimmst. Mehr dazu in den <a href="https://www.phoch2sales.de/datenschutz" rel="noopener">Datenschutzhinweisen</a>.</small></p>
+  <footer>P hoch 2 Sales UG (haftungsbeschränkt), Königsallee 27, 40212 Düsseldorf · Fragen: f.pfeufer@phoch2sales.de · +49 211 238 55 199 ·
+    <a href="https://www.phoch2sales.de/impressum" rel="noopener">Impressum</a></footer>
+</main>
+<script>
+{
+const FN = 'https://exffdaiwysgcjinjkkfb.supabase.co/functions/v1/powertown-upload';
+const KEY = 'sb_publishable_y8uRMV-ZZwJEbwsv0UbsVA_VwybfSsv';
+const tok = (new URLSearchParams(location.hash.slice(1))).get('t') || '';
+history.replaceState(null, '', location.pathname); // Schlüssel nicht im Verlauf lassen
+const app = document.getElementById('app');
+const done = []; let before = 0;
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+async function call(fields) {
+  const fd = new FormData(); fd.append('token', tok); for (const [k, v] of Object.entries(fields)) fd.append(k, v);
+  const r = await fetch(FN, { method: 'POST', headers: { apikey: KEY }, body: fd });
+  let d = {}; try { d = await r.json(); } catch (e) { /* keine Antwort */ }
+  return d;
+}
+const fail = t => { app.innerHTML = '<p class="bad">' + esc(t) + '</p><p>Melde dich gern bei uns, dann schicken wir dir einen neuen Link.</p>'; };
+function draw(msg) {
+  app.innerHTML = '<p><b>Hochgeladen:</b> ' + (done.length ? done.length + ' Datei(en)' : 'noch nichts') + '</p>' +
+    (done.length ? '<ul>' + done.map(n => '<li>✓ ' + esc(n) + '</li>').join('') + '</ul>' : '') +
+    '<label class="btn" for="cam">Abrechnung fotografieren</label><label class="btn sec" for="pick">Datei auswählen</label>' +
+    '<input type="file" id="cam" accept="image/*" capture="environment"><input type="file" id="pick" accept="application/pdf,image/jpeg,image/png,image/heic,image/heif" multiple>' +
+    '<p id="msg" role="status">' + (msg || '') + '</p>' +
+    (done.length || before ? '<button class="btn" id="fin" type="button">Fertig – Unterlagen abschicken</button>' : '');
+  for (const id of ['cam', 'pick']) document.getElementById(id).addEventListener('change', ev => send([...ev.target.files]));
+  const fin = document.getElementById('fin'); if (fin) fin.addEventListener('click', finish);
+}
+async function send(files) {
+  const msg = document.getElementById('msg');
+  for (const f of files) {
+    if (f.size > 15 * 1024 * 1024) { msg.innerHTML = '<span class="bad">' + esc(f.name) + ' ist zu groß (höchstens 15 MB).</span>'; continue; }
+    msg.textContent = 'Lade ' + f.name + ' hoch …';
+    try {
+      const d = await call({ action: 'upload', file: f });
+      if (d.ok) { done.push(f.name || 'Foto'); draw('<span class="ok">Hochgeladen.</span> Du kannst weitere Seiten hinzufügen oder auf „Fertig“ tippen.'); }
+      else { draw('<span class="bad">' + esc(d.error || 'Hochladen fehlgeschlagen.') + '</span>'); if (/abgelaufen|ungültig/.test(d.error || '')) return fail(d.error); }
+    } catch (e) { draw('<span class="bad">Verbindung fehlgeschlagen. Bitte versuche es noch einmal.</span>'); }
+  }
+}
+async function finish() {
+  const b = document.getElementById('fin'); b.disabled = true;
+  try {
+    const d = await call({ action: 'finish' });
+    if (d.ok) app.innerHTML = '<p class="ok">Danke, deine Unterlagen sind bei uns angekommen.</p><p>Wir prüfen deinen Tarif und melden uns persönlich bei dir. Ein Wechsel findet nur statt, wenn du nach unserem Gespräch ausdrücklich zustimmst.</p>';
+    else { b.disabled = false; document.getElementById('msg').innerHTML = '<span class="bad">' + esc(d.error || 'Das hat nicht geklappt.') + '</span>'; }
+  } catch (e) { b.disabled = false; document.getElementById('msg').innerHTML = '<span class="bad">Verbindung fehlgeschlagen.</span>'; }
+}
+(async () => {
+  if (!/^[0-9a-f]{64}$/.test(tok)) return fail('Der Link ist unvollständig. Bitte öffne ihn direkt aus unserer Nachricht.');
+  try { const d = await call({ action: 'status' }); if (!d.ok) return fail(d.error || 'Der Link ist nicht mehr gültig.'); before = d.files || 0; draw(d.files ? 'Es sind schon ' + d.files + ' Datei(en) da. Du kannst weitere hinzufügen.' : ''); }
+  catch (e) { fail('Verbindung fehlgeschlagen. Bitte lade die Seite neu.'); }
+})();
+}
+</script>
+</body>
+</html>

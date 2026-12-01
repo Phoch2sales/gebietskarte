@@ -3035,7 +3035,7 @@ function ptDocsBox(r) {
       if (!confirm('Upload-Link erzeugen? Ältere offene Links dieses Kunden werden dabei ungültig.')) return;
       const t = await sb.rpc('powertown_create_upload_link', { p_lead: r.id }); if (t.error) { say(ptErr(t.error), true); return; }
       pt.link = { kind: 'upload', url: ptUrl('upload.html', t.data) }; ptCopy(pt.link.url, 'Upload-Link kopiert (7 Tage gültig).'); renderLead();
-    })), h('small', { class: 'hr-muted' }, 'Nur PDF, JPG, PNG, HEIC bis 15 MB. Hinweis: Die Upload-Seite für Kunden ist noch nicht online.')));
+    })), h('small', { class: 'hr-muted' }, 'Nur PDF, JPG, PNG, HEIC bis 15 MB. Der Link gilt 7 Tage.')));
   for (const d of pt.docs) out.push(h('div', { class: 'hr-card' }, h('div', { class: 'ld-top' }, h('span', null, d.kind + ' · ' + d.mime.replace('application/', '').replace('image/', '') + ' · ' + Math.round(d.size_bytes / 1024) + ' KB · ' + ptTs(d.created_at)),
     h('span', { class: d.scan_status === 'sauber' ? 'hr-pos' : d.scan_status === 'verdaechtig' ? 'hr-neg' : 'hr-muted' }, d.scan_status === 'ausstehend' ? 'ungeprüft' : d.scan_status)),
     h('div', { class: 'hr-act' }, ptBtn('Öffnen', async () => {
