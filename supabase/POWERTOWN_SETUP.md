@@ -58,3 +58,11 @@ psql -d test -f supabase/powertown_leads.sql
 psql -d test -f supabase/wechselmeister_freigabe.sql
 psql -d test -f supabase/tests/powertown_crm_test.sql
 ```
+
+## Mailversand (Stand 01.12.2026)
+- Absender: `tarifcheck@phoch2sales.de` (freigegebenes Postfach, Microsoft 365).
+- Entra-App „P2 Supabase Mailversand“ (Client-ID `bd7f4002-68e9-4d65-bf67-d1c801f45524`), **ohne** Mail.Send in Entra.
+- Exchange-RBAC für Anwendungen: Bereich „Nur Tarifcheck“ + Rolle „Application Mail.Send“ → App darf **nur** von tarifcheck@ senden (Test: tarifcheck True, Admin-Postfach False). Skript: `P2_Mailversand_einschraenken.ps1`.
+- Supabase-Secrets (von Florian gesetzt): `MS_TENANT_ID`, `MS_CLIENT_ID`, `MS_CLIENT_SECRET` (läuft nach 24 Monaten ab → Ende 2028 erneuern), `MS_SENDER`.
+- Edge Function `powertown-mail` (JWT-Prüfung aus, prüft selbst auf aktiven Admin): bisher nur Aktion `test` → Testmail an die eigene Adresse. Erfolgreich getestet am 01.12.2026.
+- Kunden-Mails (DOI-Link, Upload-Link, Erinnerungen) erst nach juristischer Freigabe der Texte.
