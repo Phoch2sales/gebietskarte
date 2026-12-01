@@ -1,9 +1,9 @@
 // P² Sales Vertriebs MultiTool – Offline-Speicher
-const APP = 'p2gk-app-v8';
+const APP = 'p2gk-app-v9';
 const TILES = 'p2gk-tiles-v1';
 const IMG = 'p2gk-img-v1'; // Kundenbilder: ändern sich nie, daher aus dem Speicher
 const MAX_TILES = 4000;
-const SHELL = ['./', './index.html', './manifest.webmanifest', './icon.svg'];
+const SHELL = ['./', './index.html', './manifest.webmanifest', './icon.svg', './icon-192.png', './icon-512.png', './apple-touch-icon.png'];
 const LIBS = [
   'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js',
   'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css',
