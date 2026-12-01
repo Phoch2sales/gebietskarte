@@ -2054,11 +2054,18 @@ async function renameMember(x) {
   renderTeam(); renderChat();
 }
 async function setActive(x, active) {
-  if (!active && !confirm(`${x.name || x.email} sperren?\n\nDer Zugang funktioniert danach nicht mehr. Die App löscht die Kundendaten auf seinem Gerät, sobald es online ist.`)) return;
+  if (!active && !confirm(`${x.name || x.email} sperren?\n\nDanach kann er sich nicht mehr anmelden und sieht keine Daten mehr. Die App löscht die Kundendaten auf seinem Gerät, sobald es online ist. Entsperren ist jederzeit möglich.`)) return;
+  // Vollständig: Anmeldung + Datenzugriff über die Edge Function admin-user-access (nur Admins)
+  const fn = await sb.functions.invoke('admin-user-access', { body: { user_id: x.id, active } });
+  if (!fn.error && fn.data && fn.data.ok) {
+    team[x.id] = fn.data.profile; renderTeam();
+    say(active ? `${x.name || x.email} ist wieder freigeschaltet.` : `${x.name || x.email} ist gesperrt – Anmeldung und Datenzugriff.`); return;
+  }
+  // Rückfall, solange die Funktion nicht bereitsteht: nur Datenzugriff sperren
   const { data, error } = await sb.from('profiles').update({ active }).eq('id', x.id).select();
   if (error || !data || !data.length) { say('Ändern hat nicht geklappt' + (error ? ': ' + error.message : '. Fehlende Berechtigung.'), true); return; }
   team[x.id] = data[0]; renderTeam();
-  say(active ? `${x.name || x.email} ist wieder freigeschaltet.` : `${x.name || x.email} ist gesperrt.`);
+  say(active ? `${x.name || x.email} ist wieder freigeschaltet (Datenzugriff).` : `${x.name || x.email} sieht keine Daten mehr. Die Anmeldung selbst ist noch nicht gesperrt (Funktion admin-user-access fehlt).`, !active);
 }
 $('mLogout').addEventListener('click', async () => {
   const n = pendingRec.size + pendingSk.size;
@@ -3978,7 +3985,7 @@ function hrEmpForm(e) {
     h('div', { class: 'hr-act' }, h('button', { class: 'btn primary', type: 'submit' }, 'Speichern'), h('button', { class: 'btn', type: 'button', onclick: () => { hr.edit = null; renderHr(); } }, 'Abbrechen')));
 }
 async function hrDeleteEmp(x) {
-  if (!confirm(`${x.name} samt aller Performance-Daten endgültig löschen?`)) return;
+  if (!confirm(`${x.name} samt aller Performance-Daten endgültig löschen?\n\nHinweis: Das entfernt nur die Personalakte. Den App-Zugang sperrst du unter Menü → Team → „Sperren“.`)) return;
   const r = await sb.from('hr_employees').delete().eq('id', x.id);
   if (r.error) { hrNote('Löschen fehlgeschlagen: ' + r.error.message); return; }
   await hrLoad();
