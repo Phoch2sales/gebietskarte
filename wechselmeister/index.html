@@ -374,7 +374,8 @@ async function vInit() {
   if (!s.session) { app.textContent = ''; app.append(loginView(vInit, 'Tarifrechner', 'Mit deinem P²-Zugang anmelden – wie im MultiTool.')); return; }
   const { data: p } = await sb.from('profiles').select('name,email,active,role').eq('id', s.session.user.id).maybeSingle();
   if (!p || !p.active) { app.textContent = ''; app.append(h('div', { class: 'card', style: 'margin-top:24px' }, h('h1', {}, 'Kein Zugriff'), h('p', { class: 'lead' }, 'Der Tarifrechner ist nur für aktive Vertriebspartner von P² Sales.'), h('a', { class: 'btn', href: '../' }, '← MultiTool'))); return; }
-  if (!VM_OPEN && p.role !== 'admin') { app.textContent = ''; app.append(h('div', { class: 'card', style: 'margin-top:24px' }, h('h1', {}, 'Bald verfügbar'), h('p', { class: 'lead' }, 'Der Tarifrechner wird gerade fertiggestellt und in Kürze freigeschaltet.'), EMBED ? null : h('a', { class: 'btn', href: '../' }, '← MultiTool'))); return; }
+  const { data: open } = await sb.rpc('wm_agents_open'); // Freigabe durch den Admin (supabase/vertrieb_stufen.sql); fehlt sie, bleibt es zu
+  if (!(VM_OPEN || open === true) && p.role !== 'admin') { app.textContent = ''; app.append(h('div', { class: 'card', style: 'margin-top:24px' }, h('h1', {}, 'Bald verfügbar'), h('p', { class: 'lead' }, 'Der Tarifrechner wird gerade fertiggestellt und in Kürze freigeschaltet.'), EMBED ? null : h('a', { class: 'btn', href: '../' }, '← MultiTool'))); return; }
   V.me = p;
   const { data: pr } = await sb.rpc('wm_agent_provisions');
   V.prov = Object.fromEntries((pr || []).map(x => [x.tariff_id, Number(x.provision_eur)]));
@@ -608,6 +609,7 @@ async function adminLoad() {
   A.provReady = !pv.error; // false, solange wechselmeister_vertreter.sql noch nicht ausgeführt ist
   A.prov = Object.fromEntries((pv.data || []).map(x => [x.tariff_id, Number(x.provision_eur)]));
   A.defShare = st.data ? Number(st.data.default_share_pct) : 50;
+  A.agentsOpen = !!(st.data && st.data.agents_open);
   A.share = Object.fromEntries((sh.data || []).map(x => [x.agent_id, Number(x.share_pct)]));
   A.team = (tm.data || []).filter(x => x.active);
   A.loaded = true;
@@ -871,7 +873,17 @@ function provView() {
   });
   const totals = A.orders.filter(o => o.channel === 'vertreter' && o.provision_status && !['storniert', 'verrechnet', 'rueckforderung'].includes(o.provision_status));
   const sumP2 = totals.reduce((a, o) => a + Number(o.provision_total || 0), 0), sumOut = totals.reduce((a, o) => a + Number(o.provision_eur || 0) + (o.lead_id && o.lead_bonus_status !== 'storniert' ? Number(o.lead_bonus_eur || 0) : 0), 0);
+  const toggleOpen = async el => {
+    const on = el.checked;
+    if (!confirm(on ? 'Tarifrechner jetzt für alle aktiven Vertreter freigeben? Danach können sie Aufträge eingeben.' : 'Tarifrechner für Vertreter wieder sperren? Neue Vertreter-Aufträge sind dann nicht mehr möglich.')) { el.checked = !on; return; }
+    const { error } = await sb.from('wm_settings').update({ agents_open: on, updated_at: new Date().toISOString() }).eq('id', 1);
+    if (error) { el.checked = !on; toast(cleanErr(error), true); return; }
+    A.agentsOpen = on; toast(on ? 'Für Vertreter freigegeben.' : 'Für Vertreter gesperrt.'); renderAdmin();
+  };
   return h('div', { class: 'list' },
+    h('div', { class: 'card' }, h('h2', { style: 'margin-bottom:6px' }, 'Freigabe für Vertreter'),
+      h('p', { class: 'muted', style: 'margin:0 0 12px' }, A.agentsOpen ? 'Freigegeben: Aktive Vertreter können im Tarifrechner Aufträge eingeben.' : 'Gesperrt: Vertreter sehen „Bald verfügbar“ und können nichts eingeben. Du als Admin kannst trotzdem testen.'),
+      h('label', { style: 'display:flex;gap:10px;align-items:center;font-weight:700' }, h('input', { type: 'checkbox', checked: !!A.agentsOpen, onchange: e => toggleOpen(e.target) }), 'Tarifrechner für Vertreter freigeben')),
     h('div', { class: 'card' }, h('h2', { style: 'margin-bottom:6px' }, 'Anteil der Vertreter'),
       h('p', { class: 'muted', style: 'margin:0 0 14px' }, `Die Stufe stellst du im MultiTool unter Personal → Mitarbeiter ein: Stufe 1 = ${stagePct(1).toLocaleString('de-DE')} %, Stufe 2 = ${stagePct(2).toLocaleString('de-DE')} % der Provision, die P² erhält. Teamleiter bekommen zusätzlich ${eur(Number(A.hrSet.team_bonus_eur ?? 10), 2)} je Vertrag ihres Teams. Vertreter sehen nur ihren Betrag, nie deine Gesamtprovision. Änderungen gelten für neue Abschlüsse.`),
       h('div', { class: 'btnrow', style: 'align-items:end;margin-bottom:16px' }, h('label', { class: 'f', for: 'pDef', style: 'max-width:300px' }, 'Anteil für Zugänge ohne Personalakte (%)', h('input', { class: 'in-f', id: 'pDef', inputmode: 'decimal', value: A.defShare })), h('button', { class: 'btn small', type: 'button', onclick: saveDef }, 'Speichern')),

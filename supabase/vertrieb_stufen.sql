@@ -158,3 +158,23 @@ language sql stable security definer set search_path to '' as $$
 $$;
 revoke all on function public.wm_my_team_bonus() from public, anon;
 grant execute on function public.wm_my_team_bonus() to authenticated;
+
+-- 5) Freigabe für Vertreter: Aufträge über den Tarifrechner erst, wenn der Admin sie freigibt ---------------
+--    Serverseitig: Ohne Freigabe lehnt die Datenbank Vertreter-Aufträge ab (Admins dürfen testen).
+alter table public.wm_settings add column if not exists agents_open boolean not null default false;
+
+create or replace function public.wm_agents_open() returns boolean language sql stable security definer set search_path to '' as $$
+  select coalesce((select s.agents_open from public.wm_settings s where s.id = 1), false);
+$$;
+revoke all on function public.wm_agents_open() from public, anon;
+grant execute on function public.wm_agents_open() to authenticated;
+
+create or replace function public.wm_orders_agents_gate() returns trigger language plpgsql security definer set search_path to '' as $$
+begin
+  if new.channel = 'vertreter' and not public.wm_agents_open() and not public.is_admin() then
+    raise exception 'Der Tarifrechner ist für Vertreter noch nicht freigegeben.';
+  end if;
+  return new;
+end $$;
+drop trigger if exists wm_orders_agents_gate on public.wm_orders;
+create trigger wm_orders_agents_gate before insert on public.wm_orders for each row execute function public.wm_orders_agents_gate();

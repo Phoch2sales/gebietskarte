@@ -43,6 +43,18 @@ end $$;
 insert into public.wm_tariffs (id, commodity, name, arbeitspreis_ct) values ('20000000-0000-0000-0000-000000000001', 'strom', 'Test Strom', 30);
 insert into public.wm_tariff_provision (tariff_id, provision_eur) values ('20000000-0000-0000-0000-000000000001', 100);
 
+-- Freigabe: ohne Freigabe keine Vertreter-Aufträge
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000a1');
+do $$ begin
+  begin perform public.wm_create_order(jsonb_build_object('channel', 'vertreter', 'commodity', 'strom', 'tariff_id', '20000000-0000-0000-0000-000000000001',
+    'plz', '40212', 'consumption', 2500, 'first_name', 'Zoe', 'last_name', 'Kunde', 'email', 'zoe@x.de', 'consent_privacy', true, 'consent_order', true));
+    perform pg_temp.ok('ohne Freigabe gesperrt', false);
+  exception when raise_exception then perform pg_temp.ok('ohne Freigabe gesperrt', true); end;
+end $$;
+select pg_temp.ok('Freigabe-Status sichtbar (zu)', public.wm_agents_open() = false);
+select pg_temp.as_user(null);
+update public.wm_settings set agents_open = true where id = 1;
+
 -- Vertreter A schließt ab
 select pg_temp.as_user('00000000-0000-0000-0000-0000000000a1');
 create temp table t_o as select public.wm_create_order(jsonb_build_object('channel', 'vertreter', 'commodity', 'strom', 'tariff_id', '20000000-0000-0000-0000-000000000001',
