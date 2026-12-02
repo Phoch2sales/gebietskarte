@@ -289,7 +289,7 @@ const VM = QS.has('vertreter'); // Tarifrechner für Vertreter (aus dem MultiToo
 const EMBED = VM && QS.has('embed');
 const PUBLIC_OPEN = false; // Öffentliche Bestellung pausiert, bis Vollmacht (keine Automatik) und echte Tarife umgebaut sind. Erst auf Florians Signal auf true setzen.
 const VM_OPEN = false; // Tarifrechner für Vertreter: erst auf Florians Signal auf true setzen (bis dahin nur Admin) // im MultiTool eingebettet: ohne Kopf und Fuß
-const V = { me: null, prov: {}, view: 'calc', mine: null };
+const V = { me: null, prov: {}, view: 'calc', mine: null, team: [] };
 function renderPublic() {
   const app = $('app'); app.textContent = '';
   if (VM) app.append(vbar());
@@ -382,20 +382,27 @@ async function vInit() {
 }
 async function loadMine() {
   V.mine = null;
-  const { data, error } = await sb.rpc('wm_my_orders');
+  const [{ data, error }, tb] = await Promise.all([sb.rpc('wm_my_orders'), sb.rpc('wm_my_team_bonus')]);
   V.mine = error ? { error: cleanErr(error) } : data;
+  V.team = tb.error ? [] : (tb.data || []); // Teamleiter-Bonus (supabase/vertrieb_stufen.sql)
   if (V.view === 'mine') renderPublic();
 }
-const PSTATUS = { offen: 'offen', freigegeben: 'freigegeben', ausgezahlt: 'ausgezahlt', storniert: 'storniert' };
+const PSTATUS = { offen: 'offen', freigegeben: 'freigegeben', ausgezahlt: 'ausgezahlt', storniert: 'storniert', rueckforderung: 'Rückforderung', verrechnet: 'verrechnet' };
 function mineView() {
   if (!V.mine) return h('p', { class: 'muted', style: 'margin-top:24px' }, 'Lade deine Abschlüsse …');
   if (V.mine.error) return h('div', { class: 'card', style: 'margin-top:18px' }, h('p', { class: 'err' }, 'Konnte nicht geladen werden: ' + V.mine.error));
   const L = V.mine, m = today().slice(0, 7);
-  const sum = st => L.filter(x => x.provision_status === st).reduce((a, x) => a + Number(x.provision_eur || 0), 0);
+  const T = V.team || [];
+  const sum = st => L.filter(x => x.provision_status === st).reduce((a, x) => a + Number(x.provision_eur || 0), 0) + T.filter(x => x.bonus_status === st).reduce((a, x) => a + Number(x.bonus_eur || 0), 0);
   const k = (v, l) => h('div', { class: 'kpi' }, h('b', {}, String(v)), h('span', {}, l));
+  const back = sum('rueckforderung');
   return h('div', { style: 'margin-top:18px' },
-    h('div', { class: 'kpis' }, k(L.filter(x => x.kind === 'auftrag' && x.created_at.slice(0, 7) === m).length, 'Abschlüsse diesen Monat'), k(eur(sum('offen')), 'Provision offen'), k(eur(sum('freigegeben')), 'Provision freigegeben'), k(eur(sum('ausgezahlt')), 'ausgezahlt')),
-    h('p', { class: 'note' }, 'Offen = Auftrag ist eingegangen. Freigegeben = der Vertrag ist aktiv. Bei Storno oder Ablehnung entfällt die Provision.'),
+    h('div', { class: 'kpis' }, k(L.filter(x => x.kind === 'auftrag' && x.created_at.slice(0, 7) === m).length, 'Abschlüsse diesen Monat'), k(eur(sum('offen')), 'Provision offen'), k(eur(sum('freigegeben')), 'Provision freigegeben'), k(eur(sum('ausgezahlt')), 'ausgezahlt'), back ? k('−' + eur(back), 'Rückforderung') : null),
+    h('p', { class: 'note' }, 'Offen = Auftrag ist eingegangen. Freigegeben = der Vertrag ist aktiv. Bei Storno oder Ablehnung entfällt die Provision. Wird ein schon ausgezahlter Vertrag storniert, entsteht eine Rückforderung, die mit der nächsten Auszahlung verrechnet wird.' + (T.length ? ' Die Beträge enthalten deinen Teamleiter-Bonus.' : '')),
+    T.length ? h('div', { class: 'card', style: 'margin-bottom:14px' }, h('h2', { style: 'margin-bottom:8px' }, 'Dein Team'),
+      h('p', { class: 'muted', style: 'margin:0 0 10px' }, `${T.filter(x => x.created_at.slice(0, 7) === m).length} Teamverträge diesen Monat · Bonus je Vertrag ${eur(T[0].bonus_eur, 2)}`),
+      h('div', { class: 'list' }, T.map(o => h('div', { class: 'item' }, h('div', { class: 'hd', style: 'cursor:default' }, h('b', {}, o.agent_name || 'Vertreter'), h('span', { class: 'muted' }, `#${o.ref} · ${dtFmt(o.created_at)}`),
+        h('span', { class: 'r' }, h('span', { class: 'pill' }, o.commodity === 'gas' ? 'Gas' : 'Strom'), h('span', { class: 'pill ' + o.status }, STATUS[o.status] || o.status), h('span', { class: 'pill ' + o.bonus_status }, `${eur(o.bonus_eur, 2)} · ${PSTATUS[o.bonus_status] || o.bonus_status}`))))))) : null,
     L.length ? h('div', { class: 'list' }, L.map(o => h('div', { class: 'item' },
       h('div', { class: 'hd', style: 'cursor:default' }, h('b', {}, o.customer), h('span', { class: 'muted' }, `#${o.ref} · ${dtFmt(o.created_at)} · ${o.plz} ${o.city}`),
         h('span', { class: 'r' }, h('span', { class: 'pill' }, o.commodity === 'gas' ? 'Gas' : 'Strom'), h('span', { class: 'pill ' + o.status }, STATUS[o.status] || o.status),
@@ -593,6 +600,8 @@ async function adminLoad() {
     sb.from('wm_agent_share').select('*'),
     sb.from('profiles').select('id,name,email,active,role').order('name')
   ]);
+  const [he, hs] = await Promise.all([sb.from('hr_employees').select('id,name,user_id,status,contract_type,stage,is_team_lead,team_lead_id,commission_pct'), sb.from('hr_settings').select('data').eq('id', 1).maybeSingle()]);
+  A.hr = he.error ? [] : he.data; A.hrSet = (hs.data && hs.data.data) || {}; // Stufen aus dem Bereich „Personal“ (supabase/vertrieb_stufen.sql)
   const bad = [o, r, t, i].find(x => x.error);
   if (bad) throw new Error(/does not exist|schema cache/i.test(bad.error.message) ? 'Die Datenbank ist für den Wechselmeister noch nicht eingerichtet (SQL „wechselmeister.sql“).' : bad.error.message);
   A.orders = o.data; A.reminders = r.data; A.tariffs = t.data; A.integ = i.data.map(x => ({ ...x, configured: null }));
@@ -711,9 +720,10 @@ function orderItem(o) {
       kv('Einwilligungen', [o.consent_order ? 'Auftrag ✓' : 'Auftrag –', o.consent_reminder ? 'Erinnerung ✓' : 'Erinnerung –', 'Datenschutz ✓'].join(' · ')),
       kv('Vermittelt durch', o.channel === 'vertreter' ? (o.agent_name || 'Vertreter') : 'online (direkt)'),
       hasP ? kv('Provision', `P² ${eur(o.provision_total, 2)} · Anteil ${Number(o.share_pct || 0).toLocaleString('de-DE')} % = ${eur(o.provision_eur, 2)} für ${o.agent_name || 'Vertreter'}`) : null,
+      o.lead_id ? kv('Teamleiter-Bonus', `${eur(o.lead_bonus_eur, 2)} für ${o.lead_name || 'Teamleiter'} · ${PSTATUS[o.lead_bonus_status] || o.lead_bonus_status} · bleibt bei P²: ${eur(Number(o.provision_total || 0) - Number(o.provision_eur || 0) - Number(o.lead_bonus_eur || 0), 2)}`) : null,
       kv('E-Mail bestätigt', o.optin_at ? dtFmt(o.optin_at) : 'noch nicht'), kv('Übermittelt', o.transfer_at ? `${dtFmt(o.transfer_at)} an ${o.transfer_target}${o.external_ref ? ' · ' + o.external_ref : ''}` : '–')),
     h('div', { class: 'grid2' }, h('label', { class: 'f', for: 'oStatus' }, 'Status', st), h('span'), h('label', { class: 'f', for: 'oStart' }, 'Vertragsbeginn', cs), h('label', { class: 'f', for: 'oEnd' }, 'Vertragsende', ce, h('small', {}, o.consent_reminder ? 'Erinnerungen 90/60/30 Tage vorher werden automatisch geplant.' : 'Kunde hat keine Erinnerung gewünscht.'))),
-    hasP ? h('div', { class: 'grid2' }, h('label', { class: 'f', for: 'oProv' }, 'Provision Vertreter (€)', pe, h('small', {}, 'Bei Bedarf manuell anpassen.')), h('label', { class: 'f', for: 'oPStat' }, 'Provisionsstatus', ps, h('small', {}, 'Wird bei „Aktiv“ automatisch freigegeben, bei Storno/Ablehnung storniert.'))) : null,
+    hasP ? h('div', { class: 'grid2' }, h('label', { class: 'f', for: 'oProv' }, 'Provision Vertreter (€)', pe, h('small', {}, 'Bei Bedarf manuell anpassen.')), h('label', { class: 'f', for: 'oPStat' }, 'Provisionsstatus', ps, h('small', {}, 'Wird bei „Aktiv“ automatisch freigegeben, bei Storno/Ablehnung storniert; war sie schon ausgezahlt, wird daraus eine Rückforderung.'))) : null,
     h('label', { class: 'f', for: 'oNotes' }, 'Notizen', notes),
     (o.transfer_log || []).length ? h('div', { class: 'note', style: 'margin:0' }, h('b', {}, 'Übermittlungsprotokoll'), (o.transfer_log || []).map(l => h('div', {}, `${dtFmt(l.at)} · ${l.provider} · ${l.ok ? 'ok ' + (l.external_ref || '') : 'Fehler: ' + l.error}`))) : null,
     h('div', { class: 'btnrow' }, h('button', { class: 'btn small', type: 'button', onclick: save }, 'Speichern'),
@@ -810,16 +820,31 @@ function tariffForm() {
 }
 function provView() {
   if (!A.provReady) return h('div', { class: 'warnbox' }, 'Für Provisionen bitte zuerst „wechselmeister_vertreter.sql“ in Supabase ausführen.');
-  const L = A.orders.filter(o => o.channel === 'vertreter');
-  const sum = (os, st) => os.filter(o => o.provision_status === st).reduce((a, o) => a + Number(o.provision_eur || 0), 0);
-  const groups = {};
-  for (const o of L) { const k = o.agent_id || o.agent_name; (groups[k] = groups[k] || { id: o.agent_id, name: o.agent_name || '–', orders: [] }).orders.push(o); }
+  // Stufe je App-Nutzer aus dem Bereich „Personal“ (supabase/vertrieb_stufen.sql). Sonder-% geht vor.
+  const stagePct = st => Number((st === 2 ? A.hrSet.stage2_pct : A.hrSet.stage1_pct) ?? (st === 2 ? 70 : 60));
+  const empOf = uid => (A.hr || []).filter(e => e.user_id === uid && e.status === 'aktiv' && e.contract_type === 'frei')[0];
+  const shareInfo = m => { const e = empOf(m.id); return e ? { linked: true, pct: e.commission_pct != null ? Number(e.commission_pct) : stagePct(e.stage), txt: e.commission_pct != null ? 'Sonderwert' : `Stufe ${e.stage === 2 ? 2 : 1}`, lead: e.is_team_lead, team: e.team_lead_id ? ((A.hr || []).find(t => t.id === e.team_lead_id) || {}).name : '' } : { linked: false }; };
+  // Abrechnung je Person: eigene Provision + Teamleiter-Bonus; Rückforderungen werden verrechnet
+  const P = {};
+  const per = (id, name) => (P[id] = P[id] || { id, name: name || '–', own: [], bonus: [] });
+  for (const o of A.orders) {
+    if (o.channel === 'vertreter' && o.provision_status) per(o.agent_id || o.agent_name, o.agent_name).own.push(o);
+    if (o.lead_id && o.lead_bonus_status) per(o.lead_id, o.lead_name).bonus.push(o);
+  }
+  const amt = (g, st) => g.own.filter(o => o.provision_status === st).reduce((a, o) => a + Number(o.provision_eur || 0), 0) + g.bonus.filter(o => o.lead_bonus_status === st).reduce((a, o) => a + Number(o.lead_bonus_eur || 0), 0);
   const pay = async g => {
-    const ids = g.orders.filter(o => o.provision_status === 'freigegeben').map(o => o.id);
-    if (!ids.length || !confirm(`${eur(sum(g.orders, 'freigegeben'), 2)} an ${g.name} als ausgezahlt markieren?`)) return;
-    const { data, error } = await sb.from('wm_orders').update({ provision_status: 'ausgezahlt' }).in('id', ids).select();
-    if (error) { toast(cleanErr(error), true); return; }
-    for (const d of data) Object.assign(A.orders.find(o => o.id === d.id), d); toast('Als ausgezahlt markiert.'); renderAdmin();
+    const net = amt(g, 'freigegeben') - amt(g, 'rueckforderung');
+    if (!(net > 0)) { toast('Die Rückforderung ist höher als das freigegebene Guthaben. Sie wird mit späteren Provisionen verrechnet.', true); return; }
+    if (!confirm(`${eur(net, 2)} an ${g.name} als ausgezahlt markieren?` + (amt(g, 'rueckforderung') ? `\n\nDarin verrechnet: Rückforderung ${eur(amt(g, 'rueckforderung'), 2)}.` : ''))) return;
+    const ids = (list, col, st) => list.filter(o => o[col] === st).map(o => o.id);
+    const steps = [['provision_status', g.own, 'freigegeben', 'ausgezahlt'], ['provision_status', g.own, 'rueckforderung', 'verrechnet'], ['lead_bonus_status', g.bonus, 'freigegeben', 'ausgezahlt'], ['lead_bonus_status', g.bonus, 'rueckforderung', 'verrechnet']];
+    for (const [col, list, from, to] of steps) {
+      const i = ids(list, col, from); if (!i.length) continue;
+      const { data, error } = await sb.from('wm_orders').update({ [col]: to }).in('id', i).select();
+      if (error) { toast(cleanErr(error), true); renderAdmin(); return; }
+      for (const d of data) Object.assign(A.orders.find(o => o.id === d.id), d);
+    }
+    toast('Als ausgezahlt markiert.'); renderAdmin();
   };
   const saveDef = async () => {
     const n = Number(String($('pDef').value).replace(',', '.'));
@@ -829,25 +854,36 @@ function provView() {
   };
   const saveShare = async (m, el) => {
     const v = String(el.value).trim().replace(',', '.');
-    const q = v === '' ? sb.from('wm_agent_share').delete().eq('agent_id', m.id) : sb.from('wm_agent_share').upsert({ agent_id: m.id, share_pct: Number(v), updated_at: new Date().toISOString() });
     if (v !== '' && !(Number(v) >= 0 && Number(v) <= 100)) { toast('Bitte einen Wert zwischen 0 und 100 eingeben.', true); return; }
+    const q = v === '' ? sb.from('wm_agent_share').delete().eq('agent_id', m.id) : sb.from('wm_agent_share').upsert({ agent_id: m.id, share_pct: Number(v), updated_at: new Date().toISOString() });
     const { error } = await q; if (error) { toast(cleanErr(error), true); return; }
     if (v === '') delete A.share[m.id]; else A.share[m.id] = Number(v); toast(`Anteil für ${m.name || m.email} gespeichert.`);
   };
-  const rows = Object.values(groups).sort((a, b) => a.name.localeCompare(b.name)).map(g => h('tr', {},
-    h('td', {}, h('b', {}, g.name)), h('td', {}, String(g.orders.filter(o => o.kind === 'auftrag').length)),
-    h('td', {}, eur(sum(g.orders, 'offen'), 2)), h('td', {}, h('b', {}, eur(sum(g.orders, 'freigegeben'), 2))), h('td', {}, eur(sum(g.orders, 'ausgezahlt'), 2)), h('td', { class: 'muted' }, eur(sum(g.orders, 'storniert'), 2)),
-    h('td', {}, h('button', { class: 'btn small', type: 'button', disabled: !sum(g.orders, 'freigegeben'), onclick: () => pay(g) }, 'Als ausgezahlt markieren'))));
+  const rows = Object.values(P).sort((a, b) => a.name.localeCompare(b.name)).map(g => {
+    const fr = amt(g, 'freigegeben'), rf = amt(g, 'rueckforderung'), net = fr - rf;
+    return h('tr', {},
+      h('td', {}, h('b', {}, g.name), g.bonus.length ? h('div', { class: 'muted', style: 'font-size:.82rem' }, `inkl. Teamleiter-Bonus (${g.bonus.length} Teamverträge)`) : null),
+      h('td', {}, String(g.own.filter(o => o.kind === 'auftrag').length)),
+      h('td', {}, eur(amt(g, 'offen'), 2)), h('td', {}, h('b', {}, eur(fr, 2))), h('td', { class: rf ? 'over' : 'muted' }, rf ? '−' + eur(rf, 2) : '–'),
+      h('td', {}, h('b', {}, eur(Math.max(0, net), 2)), net < 0 ? h('div', { class: 'over', style: 'font-size:.82rem' }, 'Rest offen ' + eur(-net, 2)) : null),
+      h('td', {}, eur(amt(g, 'ausgezahlt'), 2)), h('td', { class: 'muted' }, eur(amt(g, 'storniert'), 2)),
+      h('td', {}, h('button', { class: 'btn small', type: 'button', disabled: !(net > 0), onclick: () => pay(g) }, 'Auszahlen')));
+  });
+  const totals = A.orders.filter(o => o.channel === 'vertreter' && o.provision_status && !['storniert', 'verrechnet', 'rueckforderung'].includes(o.provision_status));
+  const sumP2 = totals.reduce((a, o) => a + Number(o.provision_total || 0), 0), sumOut = totals.reduce((a, o) => a + Number(o.provision_eur || 0) + (o.lead_id && o.lead_bonus_status !== 'storniert' ? Number(o.lead_bonus_eur || 0) : 0), 0);
   return h('div', { class: 'list' },
     h('div', { class: 'card' }, h('h2', { style: 'margin-bottom:6px' }, 'Anteil der Vertreter'),
-      h('p', { class: 'muted', style: 'margin:0 0 14px' }, 'Pro Tarif trägst du im Reiter „Tarife“ ein, welche Provision P² erhält. Der Vertreter bekommt davon diesen Anteil. Er sieht nur seinen Betrag, nie deine Gesamtprovision. Änderungen gelten für neue Abschlüsse.'),
-      h('div', { class: 'btnrow', style: 'align-items:end;margin-bottom:16px' }, h('label', { class: 'f', for: 'pDef', style: 'max-width:240px' }, 'Standard-Anteil für alle (%)', h('input', { class: 'in-f', id: 'pDef', inputmode: 'decimal', value: A.defShare })), h('button', { class: 'btn small', type: 'button', onclick: saveDef }, 'Speichern')),
-      h('div', { class: 'tblwrap' }, h('table', { class: 'tbl' }, h('thead', {}, h('tr', {}, ['Vertreter', 'Eigener Anteil (%)', ''].map(x => h('th', {}, x)))),
-        h('tbody', {}, A.team.map(m => { const el = h('input', { class: 'in-f', style: 'max-width:140px;min-height:40px', inputmode: 'decimal', placeholder: `Standard ${A.defShare}`, value: A.share[m.id] ?? '', 'aria-label': `Anteil ${m.name || m.email}` });
-          return h('tr', {}, h('td', {}, m.name || m.email, m.role === 'admin' ? h('span', { class: 'muted' }, ' · Admin') : null), h('td', {}, el), h('td', {}, h('button', { class: 'btn ghost small', type: 'button', onclick: () => saveShare(m, el) }, 'Speichern'))); }))))),
+      h('p', { class: 'muted', style: 'margin:0 0 14px' }, `Die Stufe stellst du im MultiTool unter Personal → Mitarbeiter ein: Stufe 1 = ${stagePct(1).toLocaleString('de-DE')} %, Stufe 2 = ${stagePct(2).toLocaleString('de-DE')} % der Provision, die P² erhält. Teamleiter bekommen zusätzlich ${eur(Number(A.hrSet.team_bonus_eur ?? 10), 2)} je Vertrag ihres Teams. Vertreter sehen nur ihren Betrag, nie deine Gesamtprovision. Änderungen gelten für neue Abschlüsse.`),
+      h('div', { class: 'btnrow', style: 'align-items:end;margin-bottom:16px' }, h('label', { class: 'f', for: 'pDef', style: 'max-width:300px' }, 'Anteil für Zugänge ohne Personalakte (%)', h('input', { class: 'in-f', id: 'pDef', inputmode: 'decimal', value: A.defShare })), h('button', { class: 'btn small', type: 'button', onclick: saveDef }, 'Speichern')),
+      h('div', { class: 'tblwrap' }, h('table', { class: 'tbl' }, h('thead', {}, h('tr', {}, ['Vertreter', 'Anteil', 'Team', ''].map(x => h('th', {}, x)))),
+        h('tbody', {}, A.team.map(m => { const i = shareInfo(m);
+          if (i.linked) return h('tr', {}, h('td', {}, m.name || m.email), h('td', {}, h('b', {}, i.pct.toLocaleString('de-DE') + ' %'), h('span', { class: 'muted' }, ' · ' + i.txt)), h('td', {}, i.lead ? 'Teamleiter' : i.team ? 'Team ' + i.team : '–'), h('td', { class: 'muted' }, 'aus Personal'));
+          const el = h('input', { class: 'in-f', style: 'max-width:140px;min-height:40px', inputmode: 'decimal', placeholder: `Standard ${A.defShare}`, value: A.share[m.id] ?? '', 'aria-label': `Anteil ${m.name || m.email}` });
+          return h('tr', {}, h('td', {}, m.name || m.email, m.role === 'admin' ? h('span', { class: 'muted' }, ' · Admin') : h('div', { class: 'muted', style: 'font-size:.82rem' }, 'keine Personalakte verknüpft')), h('td', {}, el), h('td', {}, '–'), h('td', {}, h('button', { class: 'btn ghost small', type: 'button', onclick: () => saveShare(m, el) }, 'Speichern'))); }))))),
     h('div', { class: 'card' }, h('h2', { style: 'margin-bottom:6px' }, 'Abrechnung'),
-      h('p', { class: 'muted', style: 'margin:0 0 14px' }, 'Offen = Auftrag eingegangen. Freigegeben = Vertrag aktiv (automatisch, sobald du den Auftrag auf „Aktiv“ setzt). Storno oder Ablehnung storniert die Provision.'),
-      rows.length ? h('div', { class: 'tblwrap' }, h('table', { class: 'tbl' }, h('thead', {}, h('tr', {}, ['Vertreter', 'Abschlüsse', 'Offen', 'Freigegeben', 'Ausgezahlt', 'Storniert', ''].map(x => h('th', {}, x)))), h('tbody', {}, rows)))
+      h('p', { class: 'muted', style: 'margin:0 0 14px' }, 'Offen = Auftrag eingegangen. Freigegeben = Vertrag aktiv (automatisch, sobald du den Auftrag auf „Aktiv“ setzt). Storno oder Ablehnung storniert die Provision und den Teamleiter-Bonus; war schon ausgezahlt, entsteht eine Rückforderung, die beim nächsten „Auszahlen“ abgezogen wird.'),
+      totals.length ? h('p', { style: 'margin:0 0 14px' }, `Laufende Verträge: P² erhält ${eur(sumP2, 2)}, davon an Vertreter und Teamleiter ${eur(sumOut, 2)}, bleibt bei P² ${eur(sumP2 - sumOut, 2)}.`) : null,
+      rows.length ? h('div', { class: 'tblwrap' }, h('table', { class: 'tbl' }, h('thead', {}, h('tr', {}, ['Vertreter', 'Abschlüsse', 'Offen', 'Freigegeben', 'Rückforderung', 'Auszahlbar', 'Ausgezahlt', 'Storniert', ''].map(x => h('th', {}, x)))), h('tbody', {}, rows)))
         : h('p', { class: 'note', style: 'margin:0' }, 'Noch keine Abschlüsse über Vertreter.')));
 }
 function integView() {
