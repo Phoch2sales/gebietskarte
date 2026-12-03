@@ -632,7 +632,7 @@ tr.pt-over td:first-child{box-shadow:inset 4px 0 var(--danger)}tr.pt-crit td:fir
       <h3>Team</h3>
       <p>Gesperrte Zugänge sehen nichts mehr. Ihre App löscht die Kundendaten auf dem Handy, sobald es online ist.</p>
       <div class="team" id="mTeam"></div>
-      <p><b>Neuen Zugang anlegen:</b> In Supabase unter Authentication → Users → „Add user“ → „Create new user“ E-Mail und Start-Passwort eintragen, „Auto Confirm User“ anhaken. Der Zugang erscheint dann hier.</p>
+      <p><b>Neuen Zugang anlegen:</b> In Supabase unter Authentication → Users → „Add user“ → „Create new user“ E-Mail und Start-Passwort eintragen, „Auto Confirm User“ anhaken. Der Zugang erscheint dann hier – zunächst gesperrt, bis du ihn mit „Entsperren“ freigibst und ihm eine Rolle gibst.</p>
       <div class="row-wrap"><a class="btn" id="mUsersLink" target="_blank" rel="noopener">Zugänge in Supabase öffnen</a></div>
     </div>
     <div class="stack admin-only" hidden>
@@ -836,7 +836,7 @@ tr.pt-over td:first-child{box-shadow:inset 4px 0 var(--danger)}tr.pt-crit td:fir
     <h2 id="leadTitle">Leads<small>Nur für Admins · Telefon-CRM</small></h2>
     <button class="close" id="leadClose" type="button" aria-label="Leads schließen">✕</button>
   </div>
-  <nav class="acad-tabs" id="leadTabs" aria-label="Leads-Bereiche"><button type="button" data-v="today">Heute</button><button type="button" data-v="all">Alle Leads</button><button type="button" data-v="import">Import</button><button type="button" data-v="pt">Powertown</button></nav>
+  <nav class="acad-tabs" id="leadTabs" aria-label="Leads-Bereiche"><button type="button" data-v="today">Heute</button><button type="button" data-v="all">Alle Leads</button><button type="button" data-v="import">Import</button><button type="button" data-v="pt">Powertown</button><button type="button" data-v="pipe">Pipeline</button><button type="button" data-v="log">Protokoll</button></nav>
   <p class="chat-note" id="leadNote" hidden style="padding:8px 16px 0"></p>
   <div class="acad-body hr-body" id="leadBody"></div>
 </section>
@@ -1998,8 +1998,37 @@ async function refreshTeam() {
   const { data, error } = await sb.from('profiles').select('*');
   if (error) return;
   team = {}; for (const x of data) team[x.id] = x;
-  renderTeam();
+  renderTeam(); await loadRoles(); renderTeam();
 }
+/* ===== Rollen (supabase/phase1_fundament.sql): 11 Rollen, vergibt nur der Geschäftsführer. Rechte prüft die Datenbank, nicht die Oberfläche. ===== */
+const roles = { list: [], byUser: {}, mine: new Set(), ok: false };
+async function loadRoles() {
+  if (!sb || !me) return;
+  const [a, u] = await Promise.all([sb.from('app_roles').select('*').order('sort'), sb.from('user_roles').select('*')]);
+  if (a.error || u.error) { roles.ok = false; return; } // Tabellen noch nicht eingerichtet: Team-Liste wie bisher
+  roles.list = a.data; roles.byUser = {}; roles.ok = true;
+  for (const r of u.data) if (r.status === 'freigegeben') (roles.byUser[r.user_id] = roles.byUser[r.user_id] || []).push(r.role_key);
+  roles.mine = new Set(roles.byUser[me.id] || []);
+}
+const roleLabel = k => (roles.list.find(r => r.key === k) || {}).label || k;
+const isGF = () => isAdmin() && roles.mine.has('geschaeftsfuehrer');
+function editRoles(x) {
+  const have = new Set(roles.byUser[x.id] || []), boxes = {};
+  const dlg = h('dialog', { class: 'sheet', style: 'max-width:440px' });
+  const rows = roles.list.map(r => { const cb = h('input', { type: 'checkbox' }); cb.checked = have.has(r.key); cb.disabled = r.admin_only && x.role !== 'admin'; boxes[r.key] = cb;
+    return h('label', { style: 'display:flex;gap:10px;align-items:flex-start;padding:6px 0' }, cb, h('span', null, h('b', null, r.label), h('br'), h('small', { class: 'hr-muted' }, r.note + (cb.disabled ? ' · nur für Admin-Zugänge' : '')))); });
+  const save = async () => {
+    const add = [], del = [];
+    for (const r of roles.list) { const on = boxes[r.key].checked; if (on && !have.has(r.key)) add.push(r.key); if (!on && have.has(r.key)) del.push(r.key); }
+    if (add.length) { const e = await sb.from('user_roles').upsert(add.map(k => ({ user_id: x.id, role_key: k, status: 'freigegeben' }))); if (e.error) { say('Speichern fehlgeschlagen: ' + e.error.message, true); return; } }
+    for (const k of del) { const e = await sb.from('user_roles').delete().eq('user_id', x.id).eq('role_key', k); if (e.error) { say('Entfernen fehlgeschlagen: ' + e.error.message, true); break; } }
+    dlg.close(); dlg.remove(); await loadRoles(); renderTeam(); say(`Rollen von ${x.name || x.email} gespeichert.`);
+  };
+  dlg.append(h('h3', null, 'Rollen von ' + (x.name || x.email)), h('p', { class: 'hr-muted' }, 'Nur der Geschäftsführer kann Rollen vergeben. Jede Änderung wird protokolliert.'), ...rows,
+    h('div', { class: 'hr-act' }, h('button', { class: 'btn primary', type: 'button', onclick: save }, 'Speichern'), h('button', { class: 'btn', type: 'button', onclick: () => { dlg.close(); dlg.remove(); } }, 'Abbrechen')));
+  document.body.append(dlg); dlg.showModal();
+}
+
 function waLink(phone) { // Handynummer aus dem Stammdatenblatt -> wa.me-Link (deutsche Nummern ohne Ländervorwahl bekommen +49); nur für Admins sichtbar
   let n = String(phone || '').trim().replace(/[^\d+]/g, '');
   if (n.startsWith('+')) n = n.slice(1); else if (n.startsWith('00')) n = n.slice(2); else if (n.startsWith('0')) n = '49' + n.slice(1);
@@ -2023,6 +2052,8 @@ function renderTeam() {
     const b = document.createElement('b'); b.textContent = x.name || x.email;
     const sm = document.createElement('small'); sm.textContent = `${x.email} · ${counts[x.id] || 0} Häuser bearbeitet${x.role === 'admin' ? ' · Admin' : teamLeads.has(x.id) ? ' · Teamleiter' : ''}`;
     info.append(b, sm);
+    if (roles.ok) { const rl = document.createElement('small'); const ks = roles.byUser[x.id] || []; rl.textContent = ks.length ? 'Rollen: ' + ks.map(roleLabel).join(', ') : (x.active ? 'Noch keine Rolle' : 'Neu oder gesperrt – noch keine Rolle'); info.append(rl);
+      if (isGF()) { const rb = document.createElement('button'); rb.type = 'button'; rb.className = 'linkbtn'; rb.style.justifySelf = 'start'; rb.style.paddingLeft = '0'; rb.textContent = 'Rollen festlegen'; rb.addEventListener('click', () => editRoles(x)); info.append(rb); } }
     if (!(me && x.id === me.id)) { const [txt, on] = seenText(x.id); const sn = document.createElement('small'); sn.className = 'seen' + (on ? ' on' : ''); sn.textContent = txt; info.append(sn); }
     const rn = document.createElement('button'); rn.type = 'button'; rn.className = 'linkbtn'; rn.style.justifySelf = 'start'; rn.style.paddingLeft = '0';
     rn.textContent = 'Namen ändern'; rn.addEventListener('click', () => renameMember(x));
@@ -2493,9 +2524,13 @@ const LEAD_ST = [
   ['neu', 'Neu', '#7d8b95'], ['nicht_erreicht', 'Nicht erreicht', '#d9730d'], ['rueckruf', 'Rückruf', '#2f6fde'], ['interesse', 'Interesse', '#7c4dcc'],
   ['termin', 'Termin', '#0b7285'], ['angebot', 'Angebot', '#1971c2'], ['abschluss', 'Abschluss', '#1f9d55'], ['kein_interesse', 'Kein Interesse', '#c62828'], ['falsche_nummer', 'Falsche Nummer', '#495057']
 ];
+// Leadquellen und Qualität (supabase/phase1_fundament.sql)
+const LEAD_SOURCES = [['door_to_door', 'Door-to-Door'], ['instagram', 'Instagram'], ['facebook', 'Facebook'], ['linkedin', 'LinkedIn'], ['powertown', 'Powertown'], ['website', 'Website'], ['landingpage', 'Landingpage / Tarifcheck'], ['whatsapp', 'WhatsApp'], ['email', 'E-Mail'], ['partnerconnect', 'P² PartnerConnect'], ['empfehlung', 'Persönliche Empfehlung'], ['vibe_prospecting', 'Vibe Prospecting'], ['manuell', 'Weitere manuelle Quelle']];
+const LEAD_Q = [['ungeprueft', 'ungeprüft'], ['gut', 'gut'], ['mittel', 'mittel'], ['schlecht', 'schlecht']];
+const leadSrcName = k => (LEAD_SOURCES.find(x => x[0] === k) || [0, 'nicht zugeordnet'])[1];
 const LEAD_DONE = new Set(['abschluss', 'kein_interesse', 'falsche_nummer']); // erledigt: keine Wiedervorlage mehr
 const leadSt = k => LEAD_ST.find(x => x[0] === k) || LEAD_ST[0];
-const lead = { rows: [], today: [], hist: [], loaded: false, busy: false, err: '', view: 'today', sel: null, call: null, imp: null, f: { q: '', status: '', src: '', region: '', phone: false, fit: true } };
+const lead = { rows: [], today: [], hist: [], loaded: false, busy: false, err: '', view: 'today', sel: null, call: null, imp: null, f: { q: '', status: '', src: '', ls: '', region: '', phone: false, fit: true } };
 let leadOpen = false;
 const leadDate = n => { const x = new Date(); x.setDate(x.getDate() + n); return x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0') + '-' + String(x.getDate()).padStart(2, '0'); };
 const leadTxt = v => (v === null || v === undefined ? '' : String(v)).trim();
@@ -2544,14 +2579,15 @@ $('btnLead').addEventListener('click', () => leadOpen ? closeLead() : openLeads(
     lead.drop = fs[0]; lead.view = 'import'; lead.sel = null; lead.call = null; renderLead(); $('leadBody').scrollTop = 0;
   });
 }
-$('leadTabs').addEventListener('click', ev => { const b = ev.target.closest('button[data-v]'); if (b) { lead.view = b.dataset.v; lead.sel = null; lead.call = null; renderLead(); $('leadBody').scrollTop = 0; if (lead.view === 'pt') ptLoad(); } });
+$('leadTabs').addEventListener('click', ev => { const b = ev.target.closest('button[data-v]'); if (b) { lead.view = b.dataset.v; lead.sel = null; lead.call = null; renderLead(); $('leadBody').scrollTop = 0; if (lead.view === 'pt') ptLoad(); if (lead.view === 'pipe') pipeLoad(); if (lead.view === 'log') auditLoad(); } });
 
 function renderLead() {
   if (!leadOpen) return;
   if (!isAdmin()) { closeLead(); return; }
   for (const b of $('leadTabs').querySelectorAll('button')) b.setAttribute('aria-current', b.dataset.v === lead.view ? 'page' : 'false');
   const body = $('leadBody'), top = body.scrollTop;
-  if (lead.view === 'pt') { $('leadNote').hidden = true; body.textContent = ''; body.append(...ptView().filter(Boolean)); body.scrollTop = top; return; } // Powertown-Leadpool: eigene Tabellen, unabhängig vom Telefon-CRM
+  if (lead.view === 'pt') { $('leadNote').hidden = true; body.textContent = ''; body.append(...ptView().filter(Boolean)); body.scrollTop = top; return; }
+  if (lead.view === 'pipe' || lead.view === 'log') { $('leadNote').hidden = true; body.textContent = ''; body.append(...(lead.view === 'pipe' ? pipeView() : auditView()).filter(Boolean)); body.scrollTop = top; return; } // Powertown-Leadpool: eigene Tabellen, unabhängig vom Telefon-CRM
   const n = $('leadNote'); n.textContent = lead.err; n.hidden = !lead.err;
   body.textContent = '';
   if (lead.err) return;
@@ -2563,6 +2599,56 @@ function renderLead() {
 const leadOpenRow = r => { lead.sel = r.id; lead.call = null; lead.hist = []; renderLead(); $('leadBody').scrollTop = 0; leadHist(r.id); };
 const leadIsDue = (r, t = today()) => !LEAD_DONE.has(r.status) && !!r.next_call && r.next_call <= t;
 
+/* ===== Gemeinsame Pipeline, Dubletten und Änderungsprotokoll (nur Admin; supabase/phase1_fundament.sql) ===== */
+const pipe = { rows: [], dups: [], err: '', busy: false, f: { stage: '', src: '', kind: '' } };
+const PIPE_STAGES = ['Neu', 'Kontaktfreigabe ausstehend', 'Rechnung ausstehend', 'Qualifiziert', 'Rückruf geplant', 'Beratung erfolgt', 'Angebot vorbereitet', 'Kundenzustimmung erteilt', 'Vertrag eingereicht', 'Vertrag bestätigt', 'Wiedervorlage', 'Kein Abschluss', 'Storniert'];
+const PIPE_KIND = { powertown: 'Powertown / Tarifcheck', telefon: 'Telefon-CRM', auftrag: 'Wechselmeister-Auftrag' };
+async function pipeLoad() {
+  pipe.busy = true; renderLead();
+  const [p, d] = await Promise.all([sb.rpc('p2_pipeline'), sb.rpc('p2_duplicates')]);
+  pipe.busy = false; pipe.err = p.error ? (/does not exist|schema cache|Could not find/i.test(p.error.message) ? 'Die Pipeline ist auf dem Server noch nicht eingerichtet (supabase/phase1_fundament.sql).' : p.error.message) : '';
+  pipe.rows = p.data || []; pipe.dups = d.data || []; renderLead();
+}
+function pipeView() {
+  if (pipe.err) return [h('p', { class: 'hr-neg' }, pipe.err)];
+  if (pipe.busy && !pipe.rows.length) return [h('p', { class: 'hr-muted' }, 'Lade Pipeline …')];
+  const f = pipe.f, cnt = {}; for (const r of pipe.rows) cnt[r.stage] = (cnt[r.stage] || 0) + 1;
+  const rows = pipe.rows.filter(r => (!f.stage || r.stage === f.stage) && (!f.src || (f.src === '-' ? !r.source : r.source === f.src)) && (!f.kind || r.kind === f.kind));
+  const sel = (k, opts, label) => h('select', { class: 'hr-sel', 'aria-label': label, onchange: ev => { f[k] = ev.target.value; renderLead(); } }, ...opts.map(([v, t]) => h('option', { value: v, selected: f[k] === v }, t)));
+  const open = r => {
+    if (r.kind === 'telefon') { lead.view = 'all'; lead.sel = r.id; renderLead(); return; }
+    if (r.kind === 'powertown') { lead.view = 'pt'; renderLead(); Promise.resolve(ptLoad()).then(() => { const x = pt.rows.find(y => y.id === r.id); if (x) ptOpen(x); }); return; }
+    say('Aufträge findest du im Wechselmeister unter Verwaltung → Aufträge (#' + r.ref + ').');
+  };
+  return [h('h3', null, 'Alle Kontakte'), h('p', { class: 'hr-muted' }, 'Gemeinsame Sicht auf Powertown-Anfragen, Telefon-CRM und Wechselmeister-Aufträge. Die Stufen folgen dem Masterprompt; die Originalstatus bleiben in den Bereichen unverändert.'),
+    h('div', { class: 'ld-chips' }, h('button', { class: 'ld-chip', type: 'button', 'aria-pressed': String(!f.stage), onclick: () => { f.stage = ''; renderLead(); } }, `Alle ${pipe.rows.length}`),
+      ...PIPE_STAGES.filter(s => cnt[s]).map(s => h('button', { class: 'ld-chip', type: 'button', 'aria-pressed': String(f.stage === s), onclick: () => { f.stage = f.stage === s ? '' : s; renderLead(); } }, `${s} ${cnt[s]}`))),
+    h('div', { class: 'hr-row2' }, sel('src', [['', 'Alle Quellen'], ['-', 'Quelle nicht zugeordnet'], ...LEAD_SOURCES], 'Quelle'), sel('kind', [['', 'Alle Bereiche'], ...Object.entries(PIPE_KIND)], 'Bereich')),
+    h('div', { class: 'ld-list' }, h('p', { class: 'hr-muted' }, `${rows.length} Kontakte` + (rows.length > 200 ? ' (die ersten 200)' : '')),
+      ...rows.slice(0, 200).map(r => h('button', { class: 'ld-row', type: 'button', onclick: () => open(r) }, h('span', { class: 'ld-top' }, h('b', null, r.name || '–'), h('span', { class: 'ld-pill', style: 'background:#2f6fde' }, r.stage)),
+        h('small', { class: 'hr-muted' }, [PIPE_KIND[r.kind], leadSrcName(r.source), r.segment === 'gewerbe' ? 'Gewerbe' : r.segment === 'partner' ? 'Partner' : 'Privat', fmtDate((r.created_at || '').slice(0, 10))].join(' · '))))),
+    h('h3', null, `Mögliche Dubletten (${pipe.dups.length})`),
+    pipe.dups.length ? h('div', null, ...pipe.dups.map(d => h('div', { class: 'hr-card' }, h('b', null, `${d.match_on}: ${d.match_value} · ${d.n}×`), ...d.items.map(i => h('small', null, `${PIPE_KIND[i.kind]}: ${i.name || '–'}${i.ref ? ' (#' + i.ref + ')' : ''} · ${i.stage}`))))) : h('p', { class: 'hr-muted' }, 'Keine Dubletten gefunden.'),
+    h('p', { class: 'hr-muted' }, 'Abgleich über gleiche E-Mail oder gleiche Telefonnummer. Es wird nichts automatisch zusammengeführt – du entscheidest im jeweiligen Bereich.')];
+}
+const audit = { rows: [], err: '', busy: false };
+const AUDIT_TBL = { profiles: 'Zugang', user_roles: 'Rolle', hr_employees: 'Mitarbeiter', hr_settings: 'Personal-Einstellungen', wm_orders: 'Auftrag', wm_settings: 'Wechselmeister-Einstellungen', wm_tariff_provision: 'Tarif-Provision', wm_agent_share: 'Vertreter-Anteil', wm_tariffs: 'Tarif', powertown_settings: 'Powertown-Einstellungen', powertown_leads: 'Powertown-Lead', leads: 'Telefon-Lead' };
+async function auditLoad() {
+  audit.busy = true; renderLead();
+  const r = await sb.from('audit_log').select('*').order('at', { ascending: false }).limit(300);
+  audit.busy = false; audit.err = r.error ? (/does not exist|schema cache|Could not find/i.test(r.error.message) ? 'Das Protokoll ist auf dem Server noch nicht eingerichtet (supabase/phase1_fundament.sql).' : r.error.message) : ''; audit.rows = r.data || []; renderLead();
+}
+function auditView() {
+  if (audit.err) return [h('p', { class: 'hr-neg' }, audit.err)];
+  if (audit.busy && !audit.rows.length) return [h('p', { class: 'hr-muted' }, 'Lade Protokoll …')];
+  const who = id => id ? (team[id] ? team[id].name || team[id].email : 'unbekannter Zugang') : 'System';
+  const fmt = v => v === null || v === undefined ? '–' : typeof v === 'object' ? JSON.stringify(v).slice(0, 60) : String(v).slice(0, 60);
+  const act = { INSERT: 'angelegt', UPDATE: 'geändert', DELETE: 'gelöscht' };
+  return [h('h3', null, 'Änderungsprotokoll'), h('p', { class: 'hr-muted' }, 'Die letzten 300 Änderungen an sensiblen Daten. Personenbezogene Werte (Telefon, E-Mail, Adresse, IBAN …) sind mit *** maskiert. Das Protokoll kann niemand ändern oder löschen.'),
+    audit.rows.length ? null : h('p', { class: 'hr-muted' }, 'Noch keine Einträge.'),
+    ...audit.rows.map(a => h('div', { class: 'hr-card' }, h('b', null, `${AUDIT_TBL[a.tbl] || a.tbl} ${act[a.action] || a.action}`), h('small', { class: 'hr-muted' }, `${new Date(a.at).toLocaleString('de-DE')} · ${who(a.actor)}`),
+      h('small', null, Object.entries(a.changes || {}).slice(0, 8).map(([k, v]) => a.action === 'UPDATE' ? `${k}: ${fmt(v[0])} → ${fmt(v[1])}` : `${k}: ${fmt(v[a.action === 'DELETE' ? 0 : 1])}`).join(' · ') || '–')))];
+}
 function leadStats() {
   const t = today(), over = lead.rows.filter(r => leadIsDue(r, t) && r.next_call < t).length;
   return h('div', { class: 'ld-stats' }, h('span', null, h('b', null, lead.rows.filter(r => leadIsDue(r, t)).length), ' fällig'), over ? h('span', { class: 'hr-neg' }, h('b', null, over), ' überfällig') : null,
@@ -2587,7 +2673,7 @@ function leadViewToday() {
 }
 function leadFiltered() {
   const f = lead.f, q = f.q.trim().toLowerCase();
-  return lead.rows.filter(r => (!f.status || r.status === f.status) && (!f.src || r.source === f.src) && (!f.region || r.region === f.region) && (!f.phone || r.phone) && (!f.fit || r.fit !== 'ungeeignet')
+  return lead.rows.filter(r => (!f.status || r.status === f.status) && (!f.src || r.source === f.src) && (!f.ls || (f.ls === '-' ? !r.lead_source : r.lead_source === f.ls)) && (!f.region || r.region === f.region) && (!f.phone || r.phone) && (!f.fit || r.fit !== 'ungeeignet')
     && (!q || [r.company, r.contact_name, r.contact_role, r.city, r.industry, r.phone, r.email].join(' ').toLowerCase().includes(q)));
 }
 function leadViewAll() {
@@ -2602,7 +2688,7 @@ function leadViewAll() {
     ...LEAD_ST.map(([k, t, c]) => h('button', { class: 'ld-chip', type: 'button', style: `--c:${c}`, 'aria-pressed': String(f.status === k), onclick: () => { f.status = f.status === k ? '' : k; renderLead(); } }, `${t} ${cnt[k] || 0}`)));
   const ck = (key, text) => { const cb = h('input', { type: 'checkbox' }); cb.checked = !!f[key]; cb.addEventListener('change', () => { f[key] = cb.checked; renderLead(); }); return h('label', { class: 'ld-check' }, cb, text); };
   draw();
-  return [leadStats(), chips, q, h('div', { class: 'hr-row2' }, sel('src', [['', 'Alle Listen'], ...srcs.map(s => [s, s])], 'Liste'), sel('region', [['', 'Alle Regionen'], ['Ja', 'Zielregion: Ja'], ['Grenzfall', 'Grenzfall'], ['Nein', 'Außerhalb'], ['Unklar', 'Unklar']], 'Region')),
+  return [leadStats(), chips, q, h('div', { class: 'hr-row2' }, sel('src', [['', 'Alle Listen'], ...srcs.map(s => [s, s])], 'Liste'), sel('ls', [['', 'Alle Quellen'], ['-', 'Quelle nicht zugeordnet'], ...LEAD_SOURCES], 'Leadquelle')), h('div', { class: 'hr-row2' }, sel('region', [['', 'Alle Regionen'], ['Ja', 'Zielregion: Ja'], ['Grenzfall', 'Grenzfall'], ['Nein', 'Außerhalb'], ['Unklar', 'Unklar']], 'Region'), h('span')),
     h('div', { class: 'ld-checks' }, ck('phone', 'Nur mit Telefon'), ck('fit', 'Ungeeignete ausblenden')), list];
 }
 
@@ -2640,16 +2726,21 @@ function leadFields(r) {
   f.meter_type = h('select', null, h('option', { value: '' }, '–'), h('option', { value: 'slp', selected: r.meter_type === 'slp' }, 'SLP (Standardlastprofil)'), h('option', { value: 'rlm', selected: r.meter_type === 'rlm' }, 'RLM (Lastgang)'));
   f.status = h('select', null, ...LEAD_ST.map(([k, t]) => h('option', { value: k, selected: r.status === k }, t)));
   f.notes = h('textarea', { rows: 4, maxlength: 4000 }); f.notes.value = r.notes || '';
+  f.lead_source = h('select', null, h('option', { value: '' }, '– noch zuordnen –'), ...LEAD_SOURCES.map(([k, t]) => h('option', { value: k, selected: r.lead_source === k }, t)));
+  f.quality = h('select', null, ...LEAD_Q.map(([k, t]) => h('option', { value: k, selected: (r.quality || 'ungeprueft') === k }, t)));
+  f.quality_note = h('input', { type: 'text', maxlength: 500, value: leadTxt(r.quality_note), placeholder: 'z. B. Nummer stimmt, Ansprechpartner veraltet' });
   return h('form', { class: 'hr-form', onsubmit: async ev => {
     ev.preventDefault();
     const v = k => leadTxt(f[k].value) || null, kwh = leadTxt(f.consumption_kwh.value);
     if (kwh && !/^\d+([.,]\d+)?$/.test(kwh)) { say('Jahresverbrauch bitte als Zahl in kWh eintragen.', true); return; }
     const patch = { contact_name: v('contact_name'), contact_role: v('contact_role'), phone: v('phone'), email: v('email'), supplier: v('supplier'), consumption_kwh: kwh ? hrNum(kwh) : null, meter_type: v('meter_type'), contract_end: v('contract_end'), next_call: LEAD_DONE.has(f.status.value) ? null : v('next_call'), status: f.status.value, notes: f.notes.value.trim() };
+    if ('quality' in r) Object.assign(patch, { lead_source: f.lead_source.value || null, quality: f.quality.value, quality_note: f.quality_note.value.trim() }); // erst nach phase1_fundament.sql
     if (await leadUpdate(r, patch)) { say('Gespeichert.'); renderLead(); }
   } },
     h('b', null, 'Kontakt, Vertrag und Notizen'),
     h('div', { class: 'hr-row2' }, lab('Ansprechpartner', f.contact_name), lab('Funktion', f.contact_role)), h('div', { class: 'hr-row2' }, lab('Telefon', f.phone), lab('E-Mail', f.email)),
     h('div', { class: 'hr-row2' }, lab('Status', f.status), lab('Wiedervorlage', f.next_call)),
+    'quality' in r ? h('div', { class: 'hr-row2' }, lab('Leadquelle', f.lead_source), lab('Qualität', f.quality)) : null, 'quality' in r ? lab('Qualitätshinweis', f.quality_note) : null,
     h('div', { class: 'hr-row2' }, lab('Zähler', f.meter_type), lab('Jahresverbrauch (kWh)', f.consumption_kwh)), h('div', { class: 'hr-row2' }, lab('Aktueller Versorger', f.supplier), lab('Vertragsende', f.contract_end)),
     lab('Notizen', f.notes), h('div', { class: 'hr-act' }, h('button', { class: 'btn primary', type: 'submit' }, 'Speichern'), h('button', { class: 'btn danger', type: 'button', onclick: () => leadDelete(r) }, 'Lead löschen')));
 }
@@ -3362,6 +3453,14 @@ async function leadImport() {
   }
   say(`${imp.rows.length} Leads importiert.`); lead.imp = null; lead.view = 'all'; lead.f = { ...lead.f, src: '', status: '', region: '', phone: false, fit: true }; await leadLoad();
 }
+async function leadSetSource(src, key) {
+  if (!key) return;
+  const n = lead.rows.filter(r => (r.source || '') === src).length;
+  if (!confirm(`Alle ${n} Leads der Liste „${src || '(ohne Name)'}“ der Quelle „${leadSrcName(key)}“ zuordnen?`)) return;
+  const d = await sb.from('leads').update({ lead_source: key }).eq('source', src);
+  if (d.error) { say('Zuordnen fehlgeschlagen: ' + d.error.message, true); return; }
+  say('Quelle zugeordnet.'); await leadLoad();
+}
 async function leadDeleteSource(src) {
   const n = lead.rows.filter(r => r.source === src).length;
   if (!confirm(`Alle ${n} Leads der Liste „${src}“ samt Anrufprotokoll endgültig löschen?`)) return;
@@ -3396,7 +3495,9 @@ function leadViewImport() {
       h('button', { class: 'btn', type: 'button', onclick: () => run(ta.value, '') }, 'Vorschau anzeigen'), prev),
     h('p', { class: 'hr-muted' }, 'Erkannt werden die Spalten Firma, Ansprechpartner (oder Vorname und Nachname), Funktion, Telefon, E-Mail, Stadt, PLZ, Straße, Branche, Mitarbeiter, Umsatz, Website, LinkedIn, Zielregion, Eignung und Hinweis. Doppelte Einträge werden übersprungen.'),
     Object.keys(srcs).length ? h('h3', null, 'Vorhandene Listen') : null,
-    ...Object.entries(srcs).map(([s, n]) => h('div', { class: 'hr-card' }, h('b', null, s), h('small', { class: 'hr-muted' }, n + ' Leads'), h('div', { class: 'hr-act' }, h('button', { class: 'btn danger', type: 'button', onclick: () => leadDeleteSource(s === '(ohne Name)' ? '' : s) }, 'Liste löschen')))),
+    ...Object.entries(srcs).map(([s, n]) => { const src = s === '(ohne Name)' ? '' : s, rows = lead.rows.filter(r => (r.source || '') === src), ks = [...new Set(rows.map(r => r.lead_source || ''))];
+      const pick = 'quality' in (rows[0] || {}) ? h('select', { class: 'hr-sel', 'aria-label': 'Leadquelle der Liste', onchange: ev => leadSetSource(src, ev.target.value) }, h('option', { value: '' }, 'Quelle für die ganze Liste …'), ...LEAD_SOURCES.map(([k, t]) => h('option', { value: k }, t))) : null;
+      return h('div', { class: 'hr-card' }, h('b', null, s), h('small', { class: 'hr-muted' }, n + ' Leads · Quelle: ' + ks.map(k => leadSrcName(k)).join(', ')), h('div', { class: 'hr-act' }, pick, h('button', { class: 'btn danger', type: 'button', onclick: () => leadDeleteSource(src) }, 'Liste löschen'))); }),
     h('p', { class: 'hr-muted' }, 'Die Daten enthalten Namen und E-Mail-Adressen von Ansprechpartnern. Sie sind nur für dich als Admin sichtbar und liegen nur in der Datenbank, nicht im Browser.')];
 }
 
