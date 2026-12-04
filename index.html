@@ -503,6 +503,9 @@ tr.pt-over td:first-child{box-shadow:inset 4px 0 var(--danger)}tr.pt-crit td:fir
     <button class="iconbtn admin-only" id="btnLead" aria-label="Leads (Admin)" title="Leads" hidden>
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3.5h4l1.8 4.6-2.4 1.5a11 11 0 0 0 6 6l1.5-2.4 4.6 1.8v4a2 2 0 0 1-2.1 2A16.5 16.5 0 0 1 3 5.6a2 2 0 0 1 2-2.1z"/></svg>
     </button>
+    <button class="iconbtn" id="btnSvc" aria-label="Kundenservice und Inside Sales" title="Kundenservice" hidden>
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 13v-1a8 8 0 0 1 16 0v1"/><rect x="2.5" y="13" width="4" height="6" rx="1.5"/><rect x="17.5" y="13" width="4" height="6" rx="1.5"/><path d="M19.5 19c0 1.7-2 2.5-5 2.5"/></svg>
+    </button>
     <button class="iconbtn" id="btnAcad" aria-label="Academy" hidden>
       <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round" stroke-linecap="round"><path d="M2 9.5L12 4.5l10 5-10 5z"/><path d="M6 11.5v4.5c0 1.4 2.7 3 6 3s6-1.6 6-3v-4.5"/><path d="M22 9.5v6"/></svg>
     </button>
@@ -839,6 +842,16 @@ tr.pt-over td:first-child{box-shadow:inset 4px 0 var(--danger)}tr.pt-crit td:fir
   <nav class="acad-tabs" id="leadTabs" aria-label="Leads-Bereiche"><button type="button" data-v="today">Heute</button><button type="button" data-v="all">Alle Leads</button><button type="button" data-v="import">Import</button><button type="button" data-v="pt">Powertown</button><button type="button" data-v="pipe">Pipeline</button><button type="button" data-v="log">Protokoll</button></nav>
   <p class="chat-note" id="leadNote" hidden style="padding:8px 16px 0"></p>
   <div class="acad-body hr-body" id="leadBody"></div>
+</section>
+
+<!-- Inside Sales und Kundenservice (Admin + freigegebene Rollen) -->
+<section class="chat acad hr leads" id="svc" hidden aria-labelledby="svcTitle">
+  <div class="chat-head">
+    <h2 id="svcTitle">Kundenservice<small>Inside Sales · Rückrufe · Leitfäden</small></h2>
+    <button class="close" id="svcClose" type="button" aria-label="Kundenservice schließen">✕</button>
+  </div>
+  <nav class="acad-tabs" id="svcTabs" aria-label="Kundenservice-Bereiche"><button type="button" data-v="today">Heute</button><button type="button" data-v="cases">Fälle</button><button type="button" data-v="new">Neuer Fall</button><button type="button" data-v="guides">Leitfäden</button></nav>
+  <div class="acad-body hr-body" id="svcBody"></div>
 </section>
 
 <!-- Anmeldung -->
@@ -1798,6 +1811,11 @@ let wmOpen = false; // Wechselmeister-Fenster
 let pendingRec = new Set(LS.get('p2gk-pending-rec', []));
 let pendingSk = new Set(LS.get('p2gk-pending-sk', []));
 const isAdmin = () => !!(me && me.role === 'admin' && me.active);
+// Rollen und Kundenservice-Bereich (früh deklariert, weil applyRole sie beim Start braucht)
+const roles = { list: [], byUser: {}, mine: new Set(), mineLoaded: false, ok: false, write: {} };
+const svcAllowed = () => !!me && (isAdmin() || roles.mine.has('inside_sales') || roles.mine.has('kundenservice'));
+const svc = { cases: [], guides: [], notes: [], loaded: false, busy: false, err: '', view: 'today', sel: null, canWrite: false, f: { status: '', q: '' }, gq: '' };
+let svcOpen = false;
 function savePending() { LS.set('p2gk-pending-rec', [...pendingRec]); LS.set('p2gk-pending-sk', [...pendingSk]); updateSyncDot(); }
 function queueRec(id) { pendingRec.add(id); savePending(); scheduleFlush(); }
 function queueSketch(id) { pendingSk.add(id); savePending(); scheduleFlush(); }
@@ -1947,6 +1965,8 @@ async function startSession(session) {
 }
 function applyRole() {
   for (const x of document.querySelectorAll('.admin-only')) x.hidden = !isAdmin();
+  $('btnSvc').hidden = !svcAllowed(); if (me && !roles.mineLoaded) loadMyRoles();
+  if (!me) { if (svcOpen) closeSvc(); svcClear(); roles.mine = new Set(); roles.mineLoaded = false; }
   $('btnChat').hidden = !me; $('mMa').hidden = !me; $('shShare').hidden = !me; $('btnDash').hidden = !me; $('btnAcad').hidden = !me; $('btnWm').hidden = !me || !(WM_OPEN || isAdmin());
   if (!me) { closeWm(); $('wmBody').textContent = ''; }
   if (!me && acadOpen) closeAcad();
@@ -2001,14 +2021,14 @@ async function refreshTeam() {
   renderTeam(); await loadRoles(); renderTeam();
 }
 /* ===== Rollen (supabase/phase1_fundament.sql): 11 Rollen, vergibt nur der Geschäftsführer. Rechte prüft die Datenbank, nicht die Oberfläche. ===== */
-const roles = { list: [], byUser: {}, mine: new Set(), ok: false };
 async function loadRoles() {
   if (!sb || !me) return;
   const [a, u] = await Promise.all([sb.from('app_roles').select('*').order('sort'), sb.from('user_roles').select('*')]);
   if (a.error || u.error) { roles.ok = false; return; } // Tabellen noch nicht eingerichtet: Team-Liste wie bisher
   roles.list = a.data; roles.byUser = {}; roles.ok = true;
-  for (const r of u.data) if (r.status === 'freigegeben') (roles.byUser[r.user_id] = roles.byUser[r.user_id] || []).push(r.role_key);
-  roles.mine = new Set(roles.byUser[me.id] || []);
+  roles.write = {};
+  for (const r of u.data) if (r.status === 'freigegeben') { (roles.byUser[r.user_id] = roles.byUser[r.user_id] || []).push(r.role_key); if (r.can_write) roles.write[r.user_id] = true; }
+  roles.mine = new Set(roles.byUser[me.id] || []); roles.mineLoaded = true; if ($('btnSvc')) $('btnSvc').hidden = !svcAllowed();
 }
 const roleLabel = k => (roles.list.find(r => r.key === k) || {}).label || k;
 const isGF = () => isAdmin() && roles.mine.has('geschaeftsfuehrer');
@@ -2017,14 +2037,18 @@ function editRoles(x) {
   const dlg = h('dialog', { class: 'sheet', style: 'max-width:440px' });
   const rows = roles.list.map(r => { const cb = h('input', { type: 'checkbox' }); cb.checked = have.has(r.key); cb.disabled = r.admin_only && x.role !== 'admin'; boxes[r.key] = cb;
     return h('label', { style: 'display:flex;gap:10px;align-items:flex-start;padding:6px 0' }, cb, h('span', null, h('b', null, r.label), h('br'), h('small', { class: 'hr-muted' }, r.note + (cb.disabled ? ' · nur für Admin-Zugänge' : '')))); });
+  const wr = h('input', { type: 'checkbox' }); wr.checked = !!roles.write[x.id];
+  const wrRow = h('label', { style: 'display:flex;gap:10px;align-items:flex-start;padding:10px 0 4px;border-top:1px solid var(--line)' }, wr, h('span', null, h('b', null, 'Inside Sales / Kundenservice darf bearbeiten'), h('br'), h('small', { class: 'hr-muted' }, 'Ohne Häkchen nur Lesen: Fälle, Rückrufe und Leitfäden ansehen, aber nichts anlegen oder ändern.')));
   const save = async () => {
     const add = [], del = [];
     for (const r of roles.list) { const on = boxes[r.key].checked; if (on && !have.has(r.key)) add.push(r.key); if (!on && have.has(r.key)) del.push(r.key); }
     if (add.length) { const e = await sb.from('user_roles').upsert(add.map(k => ({ user_id: x.id, role_key: k, status: 'freigegeben' }))); if (e.error) { say('Speichern fehlgeschlagen: ' + e.error.message, true); return; } }
+    const svcKeys = ['inside_sales', 'kundenservice'].filter(k => boxes[k] && boxes[k].checked);
+    if (svcKeys.length) { const e = await sb.from('user_roles').update({ can_write: wr.checked }).eq('user_id', x.id).in('role_key', svcKeys); if (e.error && !/can_write/.test(e.error.message)) { say('Schreibrecht nicht gespeichert: ' + e.error.message, true); } }
     for (const k of del) { const e = await sb.from('user_roles').delete().eq('user_id', x.id).eq('role_key', k); if (e.error) { say('Entfernen fehlgeschlagen: ' + e.error.message, true); break; } }
     dlg.close(); dlg.remove(); await loadRoles(); renderTeam(); say(`Rollen von ${x.name || x.email} gespeichert.`);
   };
-  dlg.append(h('h3', null, 'Rollen von ' + (x.name || x.email)), h('p', { class: 'hr-muted' }, 'Nur der Geschäftsführer kann Rollen vergeben. Jede Änderung wird protokolliert.'), ...rows,
+  dlg.append(h('h3', null, 'Rollen von ' + (x.name || x.email)), h('p', { class: 'hr-muted' }, 'Nur der Geschäftsführer kann Rollen vergeben. Jede Änderung wird protokolliert.'), ...rows, wrRow,
     h('div', { class: 'hr-act' }, h('button', { class: 'btn primary', type: 'button', onclick: save }, 'Speichern'), h('button', { class: 'btn', type: 'button', onclick: () => { dlg.close(); dlg.remove(); } }, 'Abbrechen')));
   document.body.append(dlg); dlg.showModal();
 }
@@ -2560,10 +2584,175 @@ async function leadLoad() {
 function openLeads(view) {
   if (!me || !isAdmin()) return;
   leadOpen = true; $('leads').hidden = false;
-  if (current) closeSheet(); if (chatOpen) closeChat(); if (dashOpen) closeDash(); if (acadOpen) closeAcad(); if (wmOpen) closeWm(); if (hrOpen) closeHr(); if (txOpen) closeTx(); if (maOpen) closeMa();
+  if (current) closeSheet(); if (chatOpen) closeChat(); if (dashOpen) closeDash(); if (acadOpen) closeAcad(); if (wmOpen) closeWm(); if (hrOpen) closeHr(); if (txOpen) closeTx(); if (maOpen) closeMa(); if (svcOpen) closeSvc();
   if (view) lead.view = view; renderLead(); leadLoad(); if (lead.view === 'pt') ptLoad();
 }
 function closeLead() { leadOpen = false; $('leads').hidden = true; }
+/* ===== Inside Sales und Kundenservice (supabase/phase2_inside_sales.sql) =====
+   Sehen: Admin und freigegebene Rollen „Inside Sales“ / „Kundenservice“. Schreiben: nur mit Freigabe des Geschäftsführers.
+   Die Datenbank prüft beides selbst; die Oberfläche blendet nur passend ein und aus. */
+async function loadMyRoles() {
+  if (!sb || !me) return;
+  const r = await sb.rpc('my_roles');
+  if (!r.error) { roles.mine = new Set((r.data || []).map(x => typeof x === 'string' ? x : x.my_roles)); roles.mineLoaded = true; }
+  $('btnSvc').hidden = !svcAllowed();
+}
+const SVC_ST = { offen: 'Offen', in_bearbeitung: 'In Bearbeitung', warten_kunde: 'Wartet auf Kunden', eskaliert: 'An Geschäftsführung', erledigt: 'Erledigt' };
+const SVC_ST_C = { offen: '#2f6fde', in_bearbeitung: '#7c4dcc', warten_kunde: '#d9730d', eskaliert: '#c62828', erledigt: '#1f9d55' };
+const SVC_CAT = { anfrage: 'Anfrage', rueckruf: 'Rückruf', tarifpruefung: 'Tarifprüfung', vertragsstatus: 'Vertragsstatus', rechnung: 'Rechnung', beschwerde: 'Beschwerde', termin: 'Termin', sonstiges: 'Sonstiges' };
+const SVC_NK = { anruf_eingehend: 'Anruf eingehend', anruf_ausgehend: 'Anruf ausgehend', nicht_erreicht: 'Nicht erreicht', email: 'E-Mail', notiz: 'Notiz', termin: 'Termin vereinbart' };
+function openSvc(view) {
+  if (!svcAllowed()) return;
+  svcOpen = true; $('svc').hidden = false;
+  if (current) closeSheet(); if (chatOpen) closeChat(); if (dashOpen) closeDash(); if (acadOpen) closeAcad(); if (wmOpen) closeWm(); if (hrOpen) closeHr(); if (txOpen) closeTx(); if (maOpen) closeMa(); if (leadOpen) closeLead();
+  if (view) svc.view = view; renderSvc(); svcLoad();
+}
+function closeSvc() { svcOpen = false; $('svc').hidden = true; }
+function svcClear() { Object.assign(svc, { cases: [], guides: [], notes: [], loaded: false, sel: null, canWrite: false }); $('svcBody').textContent = ''; }
+async function svcLoad() {
+  svc.busy = true;
+  const [c, g, w] = await Promise.all([sb.from('service_cases').select('*').order('created_at', { ascending: false }).limit(1000), sb.from('call_guides').select('*').eq('active', true).order('nr'), sb.rpc('can_service_write')]);
+  svc.busy = false;
+  if (c.error || g.error) { svc.err = /does not exist|schema cache|Could not find/i.test((c.error || g.error).message) ? 'Der Arbeitsbereich ist auf dem Server noch nicht eingerichtet (supabase/phase2_inside_sales.sql).' : (c.error || g.error).message; renderSvc(); return; }
+  svc.err = ''; svc.cases = c.data; svc.guides = g.data; svc.canWrite = w.data === true; svc.loaded = true; renderSvc();
+}
+async function svcLoadNotes(id) {
+  const r = await sb.from('call_notes').select('*').eq('case_id', id).order('at', { ascending: false });
+  if (svc.sel === id) { svc.notes = r.error ? [] : r.data; renderSvc(); }
+}
+function svcOpenCase(c) { svc.sel = c.id; svc.notes = []; renderSvc(); $('svcBody').scrollTop = 0; svcLoadNotes(c.id); }
+const svcDue = c => c.due_at ? new Date(c.due_at) : null;
+const svcTs = v => v ? new Date(v).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' }) : '–';
+function svcRow(c) {
+  const d = svcDue(c), over = d && d < new Date() && c.status !== 'erledigt';
+  return h('button', { class: 'ld-row', type: 'button', onclick: () => svcOpenCase(c) },
+    h('span', { class: 'ld-top' }, h('b', null, c.name), h('span', { class: 'ld-pill', style: 'background:' + SVC_ST_C[c.status] }, SVC_ST[c.status])),
+    h('span', null, [SVC_CAT[c.category], c.subject].filter(Boolean).join(' · ')),
+    h('small', { class: 'hr-muted' }, ['#' + c.ref, c.segment === 'gewerbe' ? 'Gewerbe' : 'Privat', c.source_kind === 'powertown' ? 'aus Powertown' : null].filter(Boolean).join(' · ')),
+    d && c.status !== 'erledigt' ? h('small', { class: 'ld-due' + (over ? ' over' : '') }, (over ? 'Überfällig seit ' : 'Rückruf/Wiedervorlage ') + svcTs(c.due_at)) : null);
+}
+function renderSvc() {
+  if (!svcOpen) return;
+  if (!svcAllowed()) { closeSvc(); return; }
+  for (const b of $('svcTabs').querySelectorAll('button')) b.setAttribute('aria-current', b.dataset.v === svc.view ? 'page' : 'false');
+  const body = $('svcBody'), top = body.scrollTop; body.textContent = '';
+  if (svc.err) { body.append(h('p', { class: 'hr-neg' }, svc.err)); return; }
+  if (!svc.loaded) { body.append(h('p', { class: 'hr-muted' }, 'Lade …')); return; }
+  const ro = svc.canWrite ? null : h('p', { class: 'hr-card', style: 'border-color:#d9730d' }, h('b', null, 'Nur Lesen'), h('small', null, 'Bearbeiten ist erst möglich, wenn die Geschäftsführung dein Schreibrecht freigibt.'));
+  const sel = svc.sel && svc.cases.find(c => c.id === svc.sel);
+  const parts = sel ? svcDetail(sel) : svc.view === 'cases' ? svcViewCases() : svc.view === 'new' ? svcViewNew() : svc.view === 'guides' ? svcViewGuides() : svcViewToday();
+  body.append(...[ro, ...parts].filter(Boolean)); body.scrollTop = top;
+}
+function svcViewToday() {
+  const now = new Date(), end = new Date(); end.setHours(23, 59, 59, 999);
+  const open = svc.cases.filter(c => c.status !== 'erledigt');
+  const due = open.filter(c => svcDue(c) && svcDue(c) <= end).sort((a, b) => svcDue(a) - svcDue(b));
+  const esc = open.filter(c => c.status === 'eskaliert' && !due.includes(c));
+  const nodate = open.filter(c => !svcDue(c) && c.status !== 'eskaliert');
+  const later = open.filter(c => svcDue(c) && svcDue(c) > end && c.status !== 'eskaliert').sort((a, b) => svcDue(a) - svcDue(b));
+  return [h('div', { class: 'hr-kpis' }, ...[[due.filter(c => svcDue(c) < now).length, 'überfällig'], [due.length, 'heute fällig'], [esc.length, 'an Geschäftsführung'], [open.length, 'offene Fälle']].map(([n, t]) => h('div', { class: 'hr-kpi' }, h('b', null, String(n)), h('span', null, t)))),
+    h('h3', null, `Rückrufe und Wiedervorlagen heute (${due.length})`), due.length ? h('div', { class: 'ld-list' }, ...due.map(svcRow)) : h('p', { class: 'hr-muted' }, 'Für heute ist nichts fällig.'),
+    esc.length ? h('h3', null, `An Geschäftsführung übergeben (${esc.length})`) : null, esc.length ? h('div', { class: 'ld-list' }, ...esc.map(svcRow)) : null,
+    nodate.length ? h('h3', null, `Offen ohne Termin (${nodate.length})`) : null, nodate.length ? h('div', { class: 'ld-list' }, ...nodate.map(svcRow)) : null,
+    later.length ? h('h3', null, `Später (${later.length})`) : null, later.length ? h('div', { class: 'ld-list' }, ...later.slice(0, 50).map(svcRow)) : null];
+}
+function svcViewCases() {
+  const f = svc.f, q = f.q.trim().toLowerCase(), cnt = {};
+  for (const c of svc.cases) cnt[c.status] = (cnt[c.status] || 0) + 1;
+  const list = h('div', { class: 'ld-list' });
+  const draw = () => { const rows = svc.cases.filter(c => (!f.status || c.status === f.status) && (!q || [c.name, c.subject, c.ref, c.phone, c.email].join(' ').toLowerCase().includes(f.q.trim().toLowerCase()))); list.textContent = ''; list.append(h('p', { class: 'hr-muted' }, rows.length + ' Fälle'), ...rows.slice(0, 200).map(svcRow)); };
+  const s = h('input', { class: 'hr-sel', type: 'search', placeholder: 'Suchen: Name, Betreff, Nummer …', value: f.q, 'aria-label': 'Fälle suchen' });
+  s.addEventListener('input', () => { f.q = s.value; draw(); }); draw();
+  return [h('div', { class: 'ld-chips' }, h('button', { class: 'ld-chip', type: 'button', 'aria-pressed': String(!f.status), onclick: () => { f.status = ''; renderSvc(); } }, `Alle ${svc.cases.length}`),
+    ...Object.entries(SVC_ST).map(([k, t]) => h('button', { class: 'ld-chip', type: 'button', style: '--c:' + SVC_ST_C[k], 'aria-pressed': String(f.status === k), onclick: () => { f.status = f.status === k ? '' : k; renderSvc(); } }, `${t} ${cnt[k] || 0}`))), s, list];
+}
+const svcDtIn = v => { if (!v) return ''; const d = new Date(v), p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`; };
+function svcViewNew() {
+  if (!svc.canWrite) return [h('p', { class: 'hr-muted' }, 'Neue Fälle kannst du anlegen, sobald dein Schreibrecht freigegeben ist.')];
+  const f = {}, lab = (t, el) => h('label', null, t, el);
+  f.name = h('input', { type: 'text', maxlength: 120, required: true }); f.phone = h('input', { type: 'tel', maxlength: 40 }); f.email = h('input', { type: 'email', maxlength: 120 });
+  f.segment = h('select', null, h('option', { value: 'privat' }, 'Privatkunde'), h('option', { value: 'gewerbe' }, 'Gewerbekunde'));
+  f.category = h('select', null, ...Object.entries(SVC_CAT).map(([k, t]) => h('option', { value: k }, t)));
+  f.subject = h('input', { type: 'text', maxlength: 300, placeholder: 'Worum geht es?' }); f.due = h('input', { type: 'datetime-local' });
+  return [h('h3', null, 'Neuer Fall'), h('form', { class: 'hr-form', onsubmit: async ev => {
+    ev.preventDefault();
+    if (f.name.value.trim().length < 2) { say('Bitte einen Namen eintragen.', true); return; }
+    const row = { name: f.name.value.trim(), phone: f.phone.value.trim() || null, email: f.email.value.trim() || null, segment: f.segment.value, category: f.category.value, subject: f.subject.value.trim(), due_at: f.due.value ? new Date(f.due.value).toISOString() : null, source_kind: f.category.value === 'anfrage' ? 'anruf' : 'manuell' };
+    const r = await sb.from('service_cases').insert(row).select().single();
+    if (r.error) { say('Anlegen fehlgeschlagen: ' + r.error.message, true); return; }
+    svc.cases.unshift(r.data); say('Fall angelegt.'); svcOpenCase(r.data);
+  } }, h('div', { class: 'hr-row2' }, lab('Name', f.name), lab('Kundenart', f.segment)), h('div', { class: 'hr-row2' }, lab('Telefon', f.phone), lab('E-Mail', f.email)),
+    h('div', { class: 'hr-row2' }, lab('Art', f.category), lab('Rückruf / Wiedervorlage', f.due)), lab('Betreff', f.subject),
+    h('p', { class: 'hr-muted' }, 'Bitte nur die Daten erfassen, die für das Anliegen nötig sind. Keine Bankdaten, keine Rechnungen hier eintragen – Rechnungen nur über den geschützten Upload-Link.'),
+    h('div', { class: 'hr-act' }, h('button', { class: 'btn primary', type: 'submit' }, 'Fall anlegen')))];
+}
+function svcGuideCard(g, open) {
+  return h('details', { class: 'hr-card', open: !!open }, h('summary', null, h('b', null, (g.nr ? String(g.nr).padStart(2, '0') + ' ' : '') + g.title)),
+    g.say_text ? h('p', { style: 'white-space:pre-wrap;margin:8px 0' }, g.say_text) : null, g.internal_text ? h('p', { class: 'hr-muted', style: 'white-space:pre-wrap;margin:0' }, g.internal_text) : null);
+}
+function svcViewGuides() {
+  const s = h('input', { class: 'hr-sel', type: 'search', placeholder: 'Leitfaden suchen: Beschwerde, Bedenkzeit, Abrechnung …', value: svc.gq, 'aria-label': 'Leitfaden suchen' });
+  const list = h('div');
+  const draw = () => { const q = svc.gq.trim().toLowerCase(); list.textContent = ''; list.append(...svc.guides.filter(g => !q || (g.title + ' ' + g.say_text + ' ' + g.internal_text).toLowerCase().includes(q)).map(g => svcGuideCard(g, !!q || g.nr === 0))); };
+  s.addEventListener('input', () => { svc.gq = s.value; draw(); }); draw();
+  return [h('h3', null, 'Telefonleitfäden'), h('p', { class: 'hr-muted' }, 'Leitfäden als Orientierung, nicht als starres Skript. Vor jeder Auskunft zu Kunden- oder Vertragsdaten: Identität prüfen (Leitfaden 01).'), s, list];
+}
+function svcDetail(c) {
+  const tel = c.phone ? c.phone.replace(/[^\d+]/g, '') : '', w = svc.canWrite, lab = (t, el) => h('label', null, t, el);
+  const upd = async patch => { const r = await sb.from('service_cases').update(patch).eq('id', c.id).select().single(); if (r.error) { say('Speichern fehlgeschlagen: ' + r.error.message, true); return false; } Object.assign(c, r.data); renderSvc(); return true; };
+  const st = h('select', { disabled: !w }, ...Object.entries(SVC_ST).map(([k, t]) => h('option', { value: k, selected: c.status === k }, t)));
+  const due = h('input', { type: 'datetime-local', value: svcDtIn(c.due_at), disabled: !w });
+  const nf = {}; nf.kind = h('select', null, ...Object.entries(SVC_NK).map(([k, t]) => h('option', { value: k }, t)));
+  nf.guide = h('select', null, h('option', { value: '' }, '– ohne –'), ...svc.guides.filter(g => g.nr > 0).map(g => h('option', { value: g.nr }, String(g.nr).padStart(2, '0') + ' ' + g.title)));
+  nf.ident = h('input', { type: 'checkbox' }); nf.sum = h('textarea', { rows: 3, maxlength: 4000, placeholder: 'Was wurde besprochen?' });
+  nf.next = h('input', { type: 'text', maxlength: 500, placeholder: 'Nächster Schritt' }); nf.nextAt = h('input', { type: 'datetime-local' });
+  const guide = nf.guide.value && svc.guides.find(g => String(g.nr) === nf.guide.value);
+  const gbox = h('div'); nf.guide.addEventListener('change', () => { gbox.textContent = ''; const g = svc.guides.find(x => String(x.nr) === nf.guide.value); if (g) gbox.append(svcGuideCard(g, true)); });
+  return [h('button', { class: 'btn', type: 'button', onclick: () => { svc.sel = null; renderSvc(); } }, '← Zurück'),
+    h('div', { class: 'hr-card' }, h('div', { class: 'ld-top' }, h('b', null, c.name), h('span', { class: 'ld-pill', style: 'background:' + SVC_ST_C[c.status] }, SVC_ST[c.status])),
+      h('span', null, [SVC_CAT[c.category], c.subject].filter(Boolean).join(' · ')),
+      h('small', { class: 'hr-muted' }, ['#' + c.ref, c.segment === 'gewerbe' ? 'Gewerbe' : 'Privat', 'angelegt ' + svcTs(c.created_at), c.source_kind === 'powertown' ? 'aus Powertown übergeben' : null].filter(Boolean).join(' · ')),
+      c.status === 'eskaliert' ? h('small', { class: 'hr-neg' }, 'An Geschäftsführung übergeben ' + svcTs(c.escalated_at) + (c.escalation_note ? ': ' + c.escalation_note : '')) : null,
+      h('div', { class: 'hr-act' }, tel ? h('a', { class: 'btn primary', href: 'tel:' + tel }, '📞 ' + c.phone) : null, c.email ? h('a', { class: 'btn', href: 'mailto:' + c.email }, '✉ E-Mail') : null)),
+    h('div', { class: 'hr-form' }, h('div', { class: 'hr-row2' }, lab('Status', st), lab('Rückruf / Wiedervorlage', due)),
+      w ? h('div', { class: 'hr-act' }, h('button', { class: 'btn primary', type: 'button', onclick: async () => { if (await upd({ status: st.value, due_at: due.value ? new Date(due.value).toISOString() : null })) say('Gespeichert.'); } }, 'Speichern'),
+        c.status !== 'eskaliert' ? h('button', { class: 'btn danger', type: 'button', onclick: async () => { const n = (prompt('Warum an die Geschäftsführung? (z. B. Gewerbe-Sonderfall, eskalierte Beschwerde)') || '').trim(); if (!n) return; if (await upd({ status: 'eskaliert', escalation_note: n.slice(0, 1000) })) say('An die Geschäftsführung übergeben.'); } }, 'An Geschäftsführung übergeben') : null) : null),
+    w ? h('h3', null, 'Gespräch dokumentieren') : null,
+    w ? h('form', { class: 'hr-form', onsubmit: async ev => {
+      ev.preventDefault();
+      const sum = nf.sum.value.trim(); if (!sum) { say('Bitte kurz festhalten, was besprochen wurde.', true); return; }
+      const r = await sb.from('call_notes').insert({ case_id: c.id, kind: nf.kind.value, guide_nr: nf.guide.value ? Number(nf.guide.value) : null, identity_checked: nf.ident.checked, summary: sum, next_step: nf.next.value.trim() }).select().single();
+      if (r.error) { say('Speichern fehlgeschlagen: ' + r.error.message, true); return; }
+      svc.notes.unshift(r.data);
+      const patch = {}; if (nf.nextAt.value) patch.due_at = new Date(nf.nextAt.value).toISOString(); if (c.status === 'offen') patch.status = 'in_bearbeitung';
+      if (Object.keys(patch).length) await upd(patch); else renderSvc(); say('Gespräch gespeichert.');
+    } }, h('div', { class: 'hr-row2' }, lab('Art', nf.kind), lab('Leitfaden', nf.guide)), gbox,
+      h('label', { style: 'display:flex;gap:10px;align-items:flex-start' }, nf.ident, h('span', null, 'Identität geprüft: Kunde hat Geburtsdatum und vollständige Adresse selbst genannt, abgeglichen (Leitfaden 01). Ohne Prüfung keine Auskunft zu Kunden- oder Vertragsdaten.')),
+      lab('Zusammenfassung', nf.sum), h('div', { class: 'hr-row2' }, lab('Nächster Schritt', nf.next), lab('Rückruf / Wiedervorlage', nf.nextAt)),
+      h('p', { class: 'hr-muted' }, 'Keine Gesprächsaufzeichnung. Rückruf nur nach Zustimmung des Kunden. Einträge können später nicht geändert werden.'),
+      h('div', { class: 'hr-act' }, h('button', { class: 'btn primary', type: 'submit' }, 'Gespräch speichern'))) : null,
+    h('h3', null, `Verlauf (${svc.notes.length})`),
+    svc.notes.length ? null : h('p', { class: 'hr-muted' }, 'Noch keine Einträge.'),
+    ...svc.notes.map(n => h('div', { class: 'hr-card' }, h('span', null, h('b', null, SVC_NK[n.kind] || n.kind), ' · ' + svcTs(n.at) + ' · ' + (team[n.by_user] ? team[n.by_user].name || team[n.by_user].email : n.by_user === (me && me.id) ? 'du' : 'Team')),
+      n.guide_nr ? h('small', { class: 'hr-muted' }, 'Leitfaden ' + String(n.guide_nr).padStart(2, '0') + (n.identity_checked ? ' · Identität geprüft' : '')) : n.identity_checked ? h('small', { class: 'hr-muted' }, 'Identität geprüft') : null,
+      h('span', { style: 'white-space:pre-wrap' }, n.summary), n.next_step ? h('small', null, 'Nächster Schritt: ' + n.next_step) : null))];
+}
+// Admin: Powertown-Lead ausdrücklich an Inside Sales / Kundenservice übergeben
+function svcHandoverBox(r) {
+  if (!isAdmin()) return null;
+  return h('div', { class: 'hr-card' }, h('b', null, 'An Inside Sales / Kundenservice übergeben'),
+    h('small', { class: 'hr-muted' }, 'Legt einen Servicefall mit Name, Telefon und E-Mail an. Erst dann sieht Inside Sales diesen Kontakt – Rechnungen und Einwilligungen bleiben bei dir.'),
+    h('div', { class: 'hr-act' }, h('button', { class: 'btn', type: 'button', onclick: async () => {
+      const s = prompt('Betreff für Inside Sales:', 'Rückruf zur Tarifprüfung'); if (s === null) return;
+      const x = await sb.rpc('pt_handover_service', { p_lead: r.id, p_subject: s, p_due: null });
+      if (x.error) { say('Übergabe fehlgeschlagen: ' + (/Could not find|does not exist/i.test(x.error.message) ? 'Arbeitsbereich noch nicht eingerichtet.' : x.error.message), true); return; }
+      say('An Inside Sales übergeben. Der Fall steht jetzt unter „Kundenservice“.');
+    } }, 'Übergeben')));
+}
+$('svcClose').addEventListener('click', closeSvc);
+$('btnSvc').addEventListener('click', () => svcOpen ? closeSvc() : openSvc());
+$('svcTabs').addEventListener('click', ev => { const b = ev.target.closest('button[data-v]'); if (b) { svc.view = b.dataset.v; svc.sel = null; renderSvc(); $('svcBody').scrollTop = 0; } });
+
 $('mLeads').addEventListener('click', () => { $('dlgMore').close(); openLeads(); });
 $('leadClose').addEventListener('click', closeLead);
 $('btnLead').addEventListener('click', () => leadOpen ? closeLead() : openLeads());
@@ -3378,7 +3567,7 @@ function ptDetail(r) {
         wa && r.may_whatsapp ? h('a', { class: 'btn', href: 'https://wa.me/' + wa, target: '_blank', rel: 'noopener' }, 'WhatsApp öffnen') : null,
         r.email && r.may_email ? h('a', { class: 'btn', href: 'mailto:' + r.email }, '✉ E-Mail') : null),
       r.delete_after ? h('small', { class: 'hr-muted' }, 'Löschfrist: ' + fmtDate(r.delete_after)) : null),
-    ptDoiBox(r), ptNextForm(r), ptContactForm(r), ...ptHandoverBox(r), ...ptContractsBox(r), ...ptDocsBox(r), ...ptConsentBox(r), ...ptApprovalBox(r),
+    ptDoiBox(r), ptNextForm(r), svcHandoverBox(r), ptContactForm(r), ...ptHandoverBox(r), ...ptContractsBox(r), ...ptDocsBox(r), ...ptConsentBox(r), ...ptApprovalBox(r),
     ptFields(r), h('h3', null, 'Weitergabe an Leadverteiler'), ptExportForm(r), h('h3', null, `Verlauf (${pt.ev.length})`)];
   if (!pt.ev.length) out.push(h('p', { class: 'hr-muted' }, 'Noch kein Verlauf.'));
   const K = { eingang: 'Eingang', erneute_anfrage: 'Erneute Anfrage', status: 'Status', kontakt: 'Kontakt', beratung: 'Beratung', notiz: 'Notiz', export: 'Übergabe', doi: 'Bestätigung', upload: 'Upload', einwilligung: 'Einwilligung', widerruf: 'Widerruf' };
