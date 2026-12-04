@@ -814,7 +814,7 @@ tr.pt-over td:first-child{box-shadow:inset 4px 0 var(--danger)}tr.pt-crit td:fir
     <button class="close" id="hrClose" type="button" aria-label="Personal schließen">✕</button>
   </div>
   <nav class="acad-tabs" id="hrTabs" aria-label="Personal-Bereiche">
-    <button type="button" data-v="dates">Termine</button><button type="button" data-v="staff">Mitarbeiter</button><button type="button" data-v="members">Stammdaten</button><button type="button" data-v="free">Freie Vertreter</button><button type="button" data-v="perf">Performance</button><button type="button" data-v="result">Ergebnis</button><button type="button" data-v="settings">Einstellungen</button>
+    <button type="button" data-v="dates">Termine</button><button type="button" data-v="staff">Mitarbeiter</button><button type="button" data-v="members">Stammdaten</button><button type="button" data-v="free">Freie Vertreter</button><button type="button" data-v="perf">Performance</button><button type="button" data-v="result">Ergebnis</button><button type="button" data-v="career">Karriere</button><button type="button" data-v="settings">Einstellungen</button>
   </nav>
   <p class="chat-note" id="hrNote" hidden style="padding:8px 16px 0"></p>
   <div class="acad-body hr-body" id="hrBody"></div>
@@ -4054,7 +4054,7 @@ function maViewStart() {
 
 
 /* ===== Personal (nur Admin; Daten zusätzlich per RLS geschützt, siehe supabase/personal.sql) ===== */
-const HR_DEFAULTS = { fixed_salary: 2700, tier_limit: 30, rate_low: 30, rate_high: 50, employer_pct: 21, bg_pct: 1, revenue_per_contract: 150, targets: [15, 30, 45, 55, 60], yellow_from: 35, probation_months: 6, fixed_months: 24, lead_probation_weeks: 8, lead_month12_weeks: 8, lead_fixed_weeks: 12, free_commission_pct: 60, free_commission_cap: 110, stage1_pct: 60, stage2_pct: 70, team_bonus_eur: 10 };
+const HR_DEFAULTS = { fixed_salary: 2700, tier_limit: 30, rate_low: 30, rate_high: 50, employer_pct: 21, bg_pct: 1, revenue_per_contract: 150, targets: [15, 30, 45, 55, 60], yellow_from: 35, probation_months: 6, fixed_months: 24, lead_probation_weeks: 8, lead_month12_weeks: 8, lead_fixed_weeks: 12, free_commission_pct: 60, free_commission_cap: 110, stage1_pct: 60, stage2_pct: 70, team_bonus_eur: 0 };
 const hr = { emps: [], perf: [], set: { ...HR_DEFAULTS }, loaded: false, busy: false, edit: null, maEdit: null, members: [], membersErr: false, checks: [], perfEmp: '', perfMonth: '', resMonth: '' };
 let hrOpen = false, hrView = 'dates';
 const eur = n => new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' }).format(n || 0);
@@ -4099,7 +4099,7 @@ const hrFreeRate = (e, s = hr.set) => {
 // Teamleiter: zusätzlich ein fester Bonus je Vertrag seines Teams; Team-Stornos werden genauso zurückgerechnet.
 function hrMoneyFree(e, closed, cancelledPrev, carryIn = 0, instant = 0, s = hr.set, team = null) {
   const r = hrFreeRate(e, s), commission = closed * r.per, instantClaw = instant * r.per, clawback = cancelledPrev * r.per;
-  const b = Number(s.team_bonus_eur ?? 10), tm = team || { closed: 0, instant: 0, cancPrev: 0, n: 0 };
+  const b = Number(s.team_bonus_eur ?? 0), tm = team || { closed: 0, instant: 0, cancPrev: 0, n: 0 };
   const teamBonus = tm.closed * b, teamInstantClaw = tm.instant * b, teamClaw = tm.cancPrev * b, teamNet = teamBonus - teamInstantClaw - teamClaw;
   const raw = commission - instantClaw - clawback + teamNet - carryIn;
   const payout = Math.max(0, raw), carryOut = Math.max(0, -raw);
@@ -4162,6 +4162,7 @@ async function hrLoad() {
   hr.emps = e.data; hr.perf = p.data; hr.set = { ...HR_DEFAULTS, ...((s.data && s.data.data) || {}) }; hr.loaded = true;
   const mp = await sb.from('member_profiles').select('*'); hr.members = mp.error ? [] : mp.data; hr.membersErr = !!mp.error;
   const ck = await sb.from('member_checklist').select('user_id,item_key'); hr.checks = ck.error ? [] : ck.data;
+  await hrCareerLoad();
   hrBanner(); if (hrOpen) renderHr();
 }
 function hrNote(t) { const n = $('hrNote'); n.textContent = t; n.hidden = !t; }
@@ -4210,7 +4211,7 @@ function renderHr() {
   for (const b of $('hrTabs').querySelectorAll('button')) b.setAttribute('aria-current', b.dataset.v === hrView ? 'page' : 'false');
   const body = $('hrBody'), top = body.scrollTop; body.textContent = '';
   if (!hr.loaded && hr.busy) body.append(h('p', { class: 'hr-muted' }, 'Lade Personal …'));
-  body.append(...({ dates: hrViewDates, staff: hrViewStaff, members: hrViewMembers, free: hrViewFree, perf: hrViewPerf, result: hrViewResult, settings: hrViewSettings })[hrView]().filter(Boolean));
+  body.append(...({ dates: hrViewDates, staff: hrViewStaff, members: hrViewMembers, free: hrViewFree, perf: hrViewPerf, result: hrViewResult, career: hrViewCareer, settings: hrViewSettings })[hrView]().filter(Boolean));
   body.scrollTop = top;
 }
 
@@ -4236,12 +4237,13 @@ function hrViewStaff() {
       h('b', null, x.name + (x.status === 'ausgeschieden' ? ' (ausgeschieden)' : '')),
       h('span', null, `${x.contract_type} · Start ${fmtDate(x.start_date)}` + (hrIsFixed(x) ? ` · Probezeit bis ${fmtDate(x.probation_end)}` : '') + (x.contract_type === 'befristet' ? ` · befristet bis ${fmtDate(x.fixed_end)}` : '')),
       hrIsFree(x) ? h('small', null, (r => `Stufe ${x.stage === 2 ? 2 : 1} · Provision ${String(r.pct).replace('.', ',')} %` + (x.commission_pct != null ? ' (Sonderwert)' : '') + `, höchstens ${eur(r.cap)} (${eur(r.per)} je Vertrag)`)(hrFreeRate(x))) : null,
-      hrIsFree(x) && x.is_team_lead ? h('small', null, `Teamleiter · ${hrTeamOf(x).length} im Team: ${hrTeamOf(x).map(m => m.name).join(', ') || '–'} · ${eur(hr.set.team_bonus_eur)} je Teamvertrag`) : null,
+      hrIsFree(x) && x.is_team_lead ? h('small', null, `Teamleiter · ${hrTeamOf(x).length} im Team: ${hrTeamOf(x).map(m => m.name).join(', ') || '–'} ${Number(hr.set.team_bonus_eur) > 0 ? ' · ' + eur(hr.set.team_bonus_eur) + ' je Teamvertrag' : ' · derzeit kein Teamleiter-Bonus'}`) : null,
       hrIsFree(x) && x.team_lead_id ? h('small', null, 'Team von ' + ((hr.emps.find(t => t.id === x.team_lead_id) || {}).name || '–')) : null,
+      hr.career && x.career_level ? h('small', null, 'Karrierestufe: ' + hrLevelName(x.career_level) + (x.career_since ? ' seit ' + fmtDate(x.career_since) : '')) : null,
       x.user_id ? h('small', null, 'App-Nutzer: ' + memberName(x.user_id)) : null,
       x.notes ? h('small', null, x.notes) : null,
       hrAcadLine(x),
-      h('div', { class: 'hr-act' }, h('button', { class: 'btn', type: 'button', onclick: () => { hr.edit = { ...x }; renderHr(); $('hrBody').scrollTop = 0; } }, 'Bearbeiten'), h('button', { class: 'btn danger', type: 'button', onclick: () => hrDeleteEmp(x) }, 'Löschen'))));
+      h('div', { class: 'hr-act' }, h('button', { class: 'btn', type: 'button', onclick: () => { hr.edit = { ...x }; renderHr(); $('hrBody').scrollTop = 0; } }, 'Bearbeiten'), hr.career && hrIsFree(x) ? h('button', { class: 'btn', type: 'button', onclick: () => hrSetCareer(x) }, 'Karrierestufe') : null, h('button', { class: 'btn danger', type: 'button', onclick: () => hrDeleteEmp(x) }, 'Löschen'))));
   }
   return out;
 }
@@ -4268,7 +4270,7 @@ function hrEmpForm(e) {
   const leads = hr.emps.filter(t => t.is_team_lead && t.status === 'aktiv' && t.id !== e.id);
   f.team_lead_id = h('select', null, h('option', { value: '' }, '– kein Team –'), ...leads.map(t => h('option', { value: t.id, selected: e.team_lead_id === t.id }, t.name)));
   const teamRow = h('div', { class: 'hr-row2' }, lab('Stufe', f.stage), lab('Gehört zum Team von', f.team_lead_id));
-  const leadRow = h('label', { style: 'display:flex;gap:8px;align-items:center' }, f.is_team_lead, `Teamleiter (nur Stufe 2; bekommt ${eur(hr.set.team_bonus_eur)} je Vertrag seines Teams)`);
+  const leadRow = h('label', { style: 'display:flex;gap:8px;align-items:center' }, f.is_team_lead, Number(hr.set.team_bonus_eur) > 0 ? `Teamleiter (nur Stufe 2; bekommt ${eur(hr.set.team_bonus_eur)} je Vertrag seines Teams)` : 'Teamleiter (nur Stufe 2; derzeit ohne Teamleiter-Bonus)');
   const syncLead = () => { if (f.stage.value !== '2') f.is_team_lead.checked = false; f.is_team_lead.disabled = f.stage.value !== '2'; f.team_lead_id.disabled = f.is_team_lead.checked; if (f.is_team_lead.checked) f.team_lead_id.value = ''; };
   f.stage.addEventListener('change', syncLead); f.is_team_lead.addEventListener('change', syncLead); syncLead();
   f.commission_cap = h('input', { type: 'text', inputmode: 'decimal', value: e.commission_cap == null ? '' : String(e.commission_cap).replace('.', ','), placeholder: 'Standard ' + String(hr.set.free_commission_cap).replace('.', ',') });
@@ -4379,7 +4381,7 @@ function hrViewFree() {
     const v = hrCalc(closed, later, m.instant).valid, t = hrTarget(hrMonthNo(e, key));
     for (const k of Object.keys(sum)) sum[k] += k === 'closed' ? closed : k === 'later' ? later : m[k];
     return h('tr', null, h('td', null, e.name + (e.status === 'ausgeschieden' ? ' (ausgeschieden)' : '') + (p ? '' : ' (keine Eingabe)')), h('td', null, closed), h('td', null, m.instant + ' / ' + later),
-      h('td', null, h('span', { class: 'hr-dot ' + hrLight(v, t) }), v), h('td', null, eur(m.commission), h('small', { class: 'hr-muted' }, ' ' + pct1(m.pct).replace(',0 ', ' '))), h('td', null, e.is_team_lead ? h('span', null, eur(m.teamNet), h('small', { class: 'hr-muted' }, ` (${m.team.closed} Vertr. · ${m.team.n} im Team)`)) : '–'), h('td', null, m.instantClaw ? '−' + eur(m.instantClaw) : '–'), h('td', null, cancPrev ? '−' + eur(m.clawback) + ' (' + cancPrev + ')' : '–'), h('td', null, m.carryIn ? '−' + eur(m.carryIn) : '–'),
+      h('td', null, h('span', { class: 'hr-dot ' + hrLight(v, t) }), v), h('td', null, eur(m.commission), h('small', { class: 'hr-muted' }, ' ' + pct1(m.pct).replace(',0 ', ' '))), h('td', null, e.is_team_lead && m.bonusEur > 0 ? h('span', null, eur(m.teamNet), h('small', { class: 'hr-muted' }, ` (${m.team.closed} Vertr. · ${m.team.n} im Team)`)) : '–'), h('td', null, m.instantClaw ? '−' + eur(m.instantClaw) : '–'), h('td', null, cancPrev ? '−' + eur(m.clawback) + ' (' + cancPrev + ')' : '–'), h('td', null, m.carryIn ? '−' + eur(m.carryIn) : '–'),
       h('td', null, eur(m.payout), m.carryOut ? h('small', { class: 'hr-neg' }, ' Rest offen ' + eur(m.carryOut)) : null), h('td', null, eur(m.revenue)), h('td', { class: m.result >= 0 ? 'hr-pos' : 'hr-neg' }, eur(m.result)));
   });
   const uSection = hrRevenueProof(key, emps.map(e => { const m = hrFreeMonth(e, key); return { name: e.name, closed: m.p ? m.p.closed : 0, instant: m.instant, cancPrev: m.pp ? m.pp.cancelled : 0, revGross: m.revenueGross, revInstant: m.revenueInstant, revStorno: m.revenueStorno, net: m.revenue }; }));
@@ -4391,7 +4393,7 @@ function hrViewFree() {
     ...uSection,
     h('h3', null, 'Gesamtübersicht ' + fmtMonth(key)), card('Freie Vertreter: Ergebnis', sum.result), card('Festangestellte: Ergebnis', fixed.result), card('Gesamt', total, `Umsatz P² netto gesamt ${eur(sum.revenue + fixed.revenue)}`),
     emps.length ? h('h3', null, 'Academy-Stand') : null, ...emps.map(e => h('div', { class: 'hr-card' }, h('b', null, e.name), hrAcadLine(e))),
-    h('p', { class: 'hr-muted' }, `Provision je Vertrag = Prozentsatz der Stufe × ${eur(s.revenue_per_contract)} Umsatz, höchstens der Höchstbetrag (Stufe 1 = ${String(s.stage1_pct).replace('.', ',')} %, Stufe 2 = ${String(s.stage2_pct).replace('.', ',')} %, Höchstbetrag Standard ${eur(s.free_commission_cap)}; Stufe je Vertreter unter „Mitarbeiter“). Teamleiter bekommen zusätzlich ${eur(s.team_bonus_eur)} je Vertrag ihres Teams (nach der aktuellen Team-Zuordnung); Team-Stornos werden genauso zurückgerechnet. Sofort-Stornos (schon vor der Auszahlung klar) werden im selben Monat abgezogen, Folge-Stornos im Folgemonat, jeweils in voller Höhe mit Provision und Umsatz. Ampel: gültige Verträge im Monat gegen das Monatsziel. Übersteigt die Rückrechnung die Provision, ist die Auszahlung 0 € und der Rest wird als Vortrag von den Folgemonaten abgezogen, bis er ausgeglichen ist. Das Ergebnis rechnet mit der tatsächlichen Auszahlung. Die Berechnung läuft ab dem Startmonat des Vertreters.`)];
+    h('p', { class: 'hr-muted' }, `Provision je Vertrag = Prozentsatz der Stufe × ${eur(s.revenue_per_contract)} Umsatz, höchstens der Höchstbetrag (Stufe 1 = ${String(s.stage1_pct).replace('.', ',')} %, Stufe 2 = ${String(s.stage2_pct).replace('.', ',')} %, Höchstbetrag Standard ${eur(s.free_commission_cap)}; Stufe je Vertreter unter „Mitarbeiter“). ${Number(s.team_bonus_eur) > 0 ? 'Teamleiter bekommen zusätzlich ' + eur(s.team_bonus_eur) + ' je Vertrag ihres Teams (nach der aktuellen Team-Zuordnung); Team-Stornos werden genauso zurückgerechnet.' : 'Derzeit kein Teamleiter-Bonus; Overrides für Führungskräfte werden gesondert entschieden.'} Sofort-Stornos (schon vor der Auszahlung klar) werden im selben Monat abgezogen, Folge-Stornos im Folgemonat, jeweils in voller Höhe mit Provision und Umsatz. Ampel: gültige Verträge im Monat gegen das Monatsziel. Übersteigt die Rückrechnung die Provision, ist die Auszahlung 0 € und der Rest wird als Vortrag von den Folgemonaten abgezogen, bis er ausgeglichen ist. Das Ergebnis rechnet mit der tatsächlichen Auszahlung. Die Berechnung läuft ab dem Startmonat des Vertreters.`)];
 }
 
 function hrViewMembers() {
@@ -4416,6 +4418,52 @@ function hrViewMembers() {
   return out;
 }
 
+/* ===== Karriereplan – Grundgerüst (supabase/phase3_karriere.sql). Ändert keine Provision: ausgezahlt wird nach dem aktiven Modell. ===== */
+async function hrCareerLoad() {
+  const [l, p, c] = await Promise.all([sb.from('career_levels').select('*').order('sort'), sb.from('comp_plans').select('*').order('created_at'), sb.from('career_changes').select('*').order('at', { ascending: false }).limit(100)]);
+  hr.career = l.error ? null : { levels: l.data, plans: p.error ? [] : p.data, changes: c.error ? [] : c.data };
+}
+const hrLevelName = k => ((hr.career && hr.career.levels.find(l => l.key === k)) || {}).label || '–';
+async function hrSetCareer(x) {
+  const lv = hr.career.levels.filter(l => l.key !== 'tippgeber');
+  const cur = lv.findIndex(l => l.key === x.career_level);
+  const pick = prompt(`Neue Karrierestufe für ${x.name}:\n` + lv.map((l, i) => `${i + 1} = ${l.label}${i === cur ? ' (aktuell)' : ''}`).join('\n') + '\n\nNummer eingeben:', String(Math.min(cur + 2, lv.length)));
+  if (pick === null) return; const n = Number(pick); if (!(n >= 1 && n <= lv.length)) { say('Bitte eine Nummer aus der Liste eingeben.', true); return; }
+  const reason = prompt('Begründung (für den Verlauf):', '') ; if (reason === null) return;
+  const r = await sb.rpc('hr_set_career', { p_employee: x.id, p_level: lv[n - 1].key, p_reason: reason.trim() });
+  if (r.error) { say('Ändern fehlgeschlagen: ' + r.error.message, true); return; }
+  say(`${x.name} ist jetzt ${lv[n - 1].label}. Die Provision ändert sich dadurch nicht.`); await hrLoad();
+}
+function hrViewCareer() {
+  if (!hr.career) return [h('p', { class: 'hr-neg' }, 'Der Karriereplan ist auf dem Server noch nicht eingerichtet (supabase/phase3_karriere.sql).')];
+  const gf = isGF(), act = hr.career.plans.find(p => p.status === 'aktiv');
+  const cnt = {}; for (const e of hr.emps) if (e.status === 'aktiv' && e.career_level) cnt[e.career_level] = (cnt[e.career_level] || 0) + 1;
+  const ov = {}, cr = {};
+  const rows = hr.career.levels.map(l => { ov[l.key] = h('input', { type: 'text', inputmode: 'decimal', value: l.override_pct == null ? '' : String(l.override_pct).replace('.', ','), placeholder: 'offen', disabled: !gf, style: 'max-width:90px' });
+    cr[l.key] = h('input', { type: 'text', maxlength: 1000, value: l.criteria, placeholder: 'offen', disabled: !gf });
+    return h('tr', null, h('td', null, h('b', null, l.label), l.note ? h('div', { class: 'hr-muted', style: 'font-size:.82rem' }, l.note) : null), h('td', null, String(cnt[l.key] || 0)), h('td', null, ov[l.key]), h('td', null, cr[l.key])); });
+  const save = async () => {
+    for (const l of hr.career.levels) {
+      const v = ov[l.key].value.trim(), pct = v === '' ? null : hrNum(v);
+      if (pct !== null && !(pct >= 0 && pct <= 100)) { say(`${l.label}: bitte einen Prozentwert zwischen 0 und 100.`, true); return; }
+      if (pct === (l.override_pct == null ? null : Number(l.override_pct)) && cr[l.key].value.trim() === l.criteria) continue;
+      const r = await sb.from('career_levels').update({ override_pct: pct, criteria: cr[l.key].value.trim() }).eq('key', l.key);
+      if (r.error) { say('Speichern fehlgeschlagen: ' + r.error.message, true); return; }
+    }
+    await hrCareerLoad(); renderHr(); say('Gespeichert. Wirkt noch nicht auf die Provision.');
+  };
+  const PS = { aktiv: 'Aktiv', entwurf: 'Entwurf', archiviert: 'Archiviert' };
+  return [h('h3', null, 'Karriereplan'),
+    h('p', { class: 'hr-card', style: 'border-color:#d9730d' }, h('b', null, 'Ausgezahlt wird nach: ' + (act ? act.name : '–')), h('small', null, (act ? 'gültig seit ' + fmtDate(act.valid_from) + '. ' : '') + 'Die Karrierestufen und die Felder unten haben noch keine Auswirkung auf Provisionen. Die Override-Verteilung ist bewusst offen (Entscheidung 04.12.2026).')),
+    h('div', { class: 'hr-tblwrap' }, h('table', { class: 'hr-tbl' }, h('thead', null, h('tr', null, ...['Stufe', 'Aktiv', 'Override %', 'Beförderungskriterien'].map(t => h('th', null, t)))), h('tbody', null, rows))),
+    gf ? h('div', { class: 'hr-act' }, h('button', { class: 'btn primary', type: 'button', onclick: save }, 'Speichern (Entwurf, wirkt noch nicht)')) : h('p', { class: 'hr-muted' }, 'Nur der Geschäftsführer kann diese Werte ändern.'),
+    h('h3', null, 'Provisionsmodelle (Versionen)'),
+    ...hr.career.plans.map(p => h('div', { class: 'hr-card' }, h('b', null, p.name + ' · ' + PS[p.status]), h('small', { class: 'hr-muted' }, [p.valid_from && 'gültig ab ' + fmtDate(p.valid_from), p.valid_to && 'bis ' + fmtDate(p.valid_to), p.approved_at && 'freigegeben ' + new Date(p.approved_at).toLocaleDateString('de-DE')].filter(Boolean).join(' · ') || 'nicht freigegeben'), h('small', null, p.description))),
+    h('p', { class: 'hr-muted' }, 'Ein aktives Modell kann nicht verändert werden. Ein neues Modell wird als Entwurf angelegt und erst mit deiner Freigabe und einem Gültigkeitsdatum aktiv; das bisherige wird dann zum Vortag archiviert. Alte Abrechnungen bleiben unverändert.'),
+    h('h3', null, 'Karriereverlauf'),
+    hr.career.changes.length ? null : h('p', { class: 'hr-muted' }, 'Noch keine Beförderungen erfasst.'),
+    ...hr.career.changes.map(c => h('div', { class: 'hr-card' }, h('b', null, ((hr.emps.find(e => e.id === c.employee_id) || {}).name || '–') + ': ' + (c.from_level ? hrLevelName(c.from_level) : '–') + ' → ' + hrLevelName(c.to_level)), h('small', { class: 'hr-muted' }, new Date(c.at).toLocaleString('de-DE') + (c.reason ? ' · ' + c.reason : ''))))];
+}
 function hrViewSettings() {
   const fields = [['fixed_salary', 'Fixgehalt brutto (€)'], ['tier_limit', 'Provisionsstaffel: bis Vertrag Nr.'], ['rate_low', 'Provision je Vertrag bis dahin (€)'], ['rate_high', 'Provision je Vertrag danach (€)'], ['employer_pct', 'Arbeitgeberanteil (%)'], ['bg_pct', 'Berufsgenossenschaft (%)'], ['revenue_per_contract', 'Umsatz P² je Vertrag netto (€)'], ['stage1_pct', 'Freie Vertreter Stufe 1: Provision (%)'], ['stage2_pct', 'Freie Vertreter Stufe 2: Provision (%)'], ['team_bonus_eur', 'Teamleiter-Bonus je Teamvertrag (€)'], ['free_commission_cap', 'Freie Vertreter: Standard-Höchstbetrag je Vertrag (€)'],
     ['yellow_from', 'Ampel gelb ab (gültige Verträge)'], ['probation_months', 'Probezeit (Monate)'], ['fixed_months', 'Befristung (Monate)'], ['lead_probation_weeks', 'Hinweis vor Probezeitende (Wochen)'], ['lead_month12_weeks', 'Hinweis vor Monat 12 (Wochen)'], ['lead_fixed_weeks', 'Hinweis vor Befristungsende (Wochen)']];
@@ -4550,9 +4598,9 @@ function txNoteDraft(e, key) {
   lines.push({ text: `${tx.set.service_text}, ${fmtMonth(key)}`, qty: closed, unit: r2(m.per), total: r2(m.commission) });
   if (m.instant) lines.push({ text: 'Abzug Sofort-Stornos ' + fmtMonth(key), qty: m.instant, unit: -r2(m.per), total: -r2(m.instantClaw) });
   if (cancPrev) lines.push({ text: 'Rückrechnung Stornos aus ' + fmtMonth(prevMonthKey(key)), qty: cancPrev, unit: -r2(m.per), total: -r2(m.clawback) });
-  if (m.team.closed) lines.push({ text: 'Teamleiter-Bonus ' + fmtMonth(key) + ' (Verträge des Teams)', qty: m.team.closed, unit: r2(m.bonusEur), total: r2(m.teamBonus) });
-  if (m.team.instant) lines.push({ text: 'Abzug Team-Sofort-Stornos ' + fmtMonth(key), qty: m.team.instant, unit: -r2(m.bonusEur), total: -r2(m.teamInstantClaw) });
-  if (m.team.cancPrev) lines.push({ text: 'Rückrechnung Team-Stornos aus ' + fmtMonth(prevMonthKey(key)), qty: m.team.cancPrev, unit: -r2(m.bonusEur), total: -r2(m.teamClaw) });
+  if (m.bonusEur > 0 && m.team.closed) lines.push({ text: 'Teamleiter-Bonus ' + fmtMonth(key) + ' (Verträge des Teams)', qty: m.team.closed, unit: r2(m.bonusEur), total: r2(m.teamBonus) });
+  if (m.bonusEur > 0 && m.team.instant) lines.push({ text: 'Abzug Team-Sofort-Stornos ' + fmtMonth(key), qty: m.team.instant, unit: -r2(m.bonusEur), total: -r2(m.teamInstantClaw) });
+  if (m.bonusEur > 0 && m.team.cancPrev) lines.push({ text: 'Rückrechnung Team-Stornos aus ' + fmtMonth(prevMonthKey(key)), qty: m.team.cancPrev, unit: -r2(m.bonusEur), total: -r2(m.teamClaw) });
   if (m.carryIn) lines.push({ text: 'Vortrag aus Vormonaten', qty: 1, unit: -r2(m.carryIn), total: -r2(m.carryIn) });
   return { lines, net: r2(m.payout), carryOut: r2(m.carryOut), hasInput: !!m.p };
 }
