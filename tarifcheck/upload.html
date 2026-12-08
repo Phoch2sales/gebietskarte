@@ -14,7 +14,7 @@ main{max-width:560px;margin:0 auto;padding:28px 18px 60px}h1{font-size:1.35rem;c
 .btn{display:inline-flex;align-items:center;justify-content:center;min-height:48px;border:0;border-radius:10px;padding:12px 18px;font:inherit;font-weight:700;cursor:pointer;background:var(--navy);color:#fff;margin:4px 8px 4px 0}
 .btn.sec{background:#fff;color:var(--navy);border:1px solid var(--line)}.btn:disabled{opacity:.5;cursor:default}
 .ok{color:var(--ok);font-weight:700}.bad{color:var(--bad);font-weight:700}small{color:#5b6675}
-ul{padding-left:1.2em}li{margin:4px 0}input[type=file]{position:absolute;left:-9999px}
+ul{padding-left:1.2em}.dz{border:2px dashed var(--line);border-radius:12px;padding:22px 14px;text-align:center;color:#5b6675;margin:10px 0}.dz.on{border-color:var(--navy);background:#eef3fa;color:var(--navy)}@media (hover:none){.dz{display:none}}li{margin:4px 0}input[type=file]{position:absolute;left:-9999px}
 footer{font-size:.85rem;color:#5b6675;margin-top:30px}footer a{color:inherit}
 </style>
 </head>
@@ -49,17 +49,26 @@ const fail = t => { app.innerHTML = '<p class="bad">' + esc(t) + '</p><p>Melde d
 function draw(msg) {
   app.innerHTML = '<p><b>Hochgeladen:</b> ' + (done.length ? done.length + ' Datei(en)' : 'noch nichts') + '</p>' +
     (done.length ? '<ul>' + done.map(n => '<li>✓ ' + esc(n) + '</li>').join('') + '</ul>' : '') +
+    '<div class="dz" id="dz"><b>Datei hierher ziehen</b><br><small>PDF, JPG, PNG oder HEIC · bis 15 MB</small></div>' +
     '<label class="btn" for="cam">📷 Foto machen</label><label class="btn sec" for="pick">Datei auswählen</label>' +
     '<input type="file" id="cam" accept="image/*" capture="environment"><input type="file" id="pick" accept="application/pdf,image/jpeg,image/png,image/heic,image/heif" multiple>' +
     '<p id="msg" role="status">' + (msg || '') + '</p>' +
     (done.length || before ? '<button class="btn" id="fin" type="button">Fertig – abschicken</button>' : '<button class="btn sec" id="later" type="button">Später nachreichen</button>');
   for (const id of ['cam', 'pick']) document.getElementById(id).addEventListener('change', ev => send([...ev.target.files]));
+  const dz = document.getElementById('dz');
+  ['dragenter', 'dragover'].forEach(t => dz.addEventListener(t, ev => { ev.preventDefault(); dz.classList.add('on'); }));
+  ['dragleave', 'drop'].forEach(t => dz.addEventListener(t, () => dz.classList.remove('on')));
+  dz.addEventListener('drop', ev => { ev.preventDefault(); send([...(ev.dataTransfer && ev.dataTransfer.files || [])]); });
   const fin = document.getElementById('fin'); if (fin) fin.addEventListener('click', finish);
   const lt = document.getElementById('later'); if (lt) lt.addEventListener('click', later);
 }
+const OKTYPE = /\.(pdf|jpe?g|png|heic|heif)$/i;
+// Dateien, die neben das Feld fallen, nicht im Browser öffnen
+['dragover', 'drop'].forEach(t => window.addEventListener(t, ev => ev.preventDefault()));
 async function send(files) {
-  const msg = document.getElementById('msg');
   for (const f of files) {
+    const msg = document.getElementById('msg');
+    if (!OKTYPE.test(f.name || '') && !/^image\//.test(f.type || '')) { msg.innerHTML = '<span class="bad">' + esc(f.name) + ': bitte nur PDF, JPG, PNG oder HEIC.</span>'; continue; }
     if (f.size > 15 * 1024 * 1024) { msg.innerHTML = '<span class="bad">' + esc(f.name) + ' ist zu groß (höchstens 15 MB).</span>'; continue; }
     msg.textContent = 'Lade ' + f.name + ' hoch …';
     try {
