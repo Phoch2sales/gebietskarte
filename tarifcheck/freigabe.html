@@ -27,7 +27,7 @@ footer{font-size:.85rem;color:#5b6675;margin-top:30px}footer a{color:inherit}
   <h1>Deinen Wechsel bestätigen</h1>
   <p class="draft" id="draft"><b>Entwurf – nicht für echte Kunden verwenden.</b> Der Text des Wechselauftrags ist noch in juristischer Prüfung.</p>
   <div id="app"><div class="card"><p>Lade deinen Auftrag …</p></div></div>
-  <footer>P hoch 2 Sales UG (haftungsbeschränkt), Königsallee 27, 40212 Düsseldorf · Fragen: f.pfeufer@phoch2sales.de · +49 211 238 55 199 ·
+  <footer>P hoch 2 Sales UG (haftungsbeschränkt), Königsallee 27, 40212 Düsseldorf · Fragen: tarifcheck@phoch2sales.de · +49 211 238 55 199 ·
     <a href="https://www.phoch2sales.de/impressum" rel="noopener">Impressum</a> · <a href="https://www.phoch2sales.de/datenschutz" rel="noopener">Datenschutz</a></footer>
 </main>
 <script>
@@ -83,7 +83,7 @@ async function revoke() {
   if (!confirm('Auftrag wirklich widerrufen? Dann findet kein Wechsel statt.')) return;
   try { const r = await call('wm_approval_revoke', { p_token: tok, p_id: null, p_via: null });
     app.innerHTML = r && r.ok ? '<div class="card"><p class="ok">Widerrufen.</p><p>Es findet kein Wechsel statt. Dein bisheriger Vertrag läuft unverändert weiter.</p></div>'
-      : '<div class="card"><p class="bad">Widerruf über den Link nicht mehr möglich (z. B. weil der Wechsel schon ausgelöst wurde).</p><p>Bitte melde dich direkt bei uns: f.pfeufer@phoch2sales.de oder +49 211 238 55 199.</p></div>';
+      : '<div class="card"><p class="bad">Widerruf über den Link nicht mehr möglich (z. B. weil der Wechsel schon ausgelöst wurde).</p><p>Bitte melde dich direkt bei uns: tarifcheck@phoch2sales.de oder +49 211 238 55 199.</p></div>';
   } catch (e) { alert('Verbindung fehlgeschlagen. Bitte versuche es noch einmal oder ruf uns an.'); }
 }
 load();

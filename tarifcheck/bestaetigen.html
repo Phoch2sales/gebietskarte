@@ -45,7 +45,7 @@ go.addEventListener('click', async () => {
         (up ? '<p><b>Letzter Schritt:</b> Mach ein Foto von deiner Jahresabrechnung – dann können wir sofort vergleichen.</p><p><a class="btn" href="' + up + '">📷 Rechnung hochladen</a></p><p><small>Gerade keine Rechnung zur Hand? Dann tippe dort auf „Später nachreichen“.</small></p>' : '') +
         '<p>Wir melden uns persönlich bei dir. Ein Anbieterwechsel findet nur statt, wenn du nach unserem Gespräch einem konkreten Tarif ausdrücklich zustimmst.</p>';
     }
-    else if (d && d.expired) msg.innerHTML = '<span class="bad">Der Link ist abgelaufen.</span> Schreib uns kurz an f.pfeufer@phoch2sales.de, dann schicken wir dir einen neuen.';
+    else if (d && d.expired) msg.innerHTML = '<span class="bad">Der Link ist abgelaufen.</span> Schreib uns kurz an tarifcheck@phoch2sales.de, dann schicken wir dir einen neuen.';
     else msg.innerHTML = '<span class="bad">Der Link ist ungültig oder wurde schon benutzt.</span>';
   } catch (e) { go.disabled = false; msg.innerHTML = '<span class="bad">Verbindung fehlgeschlagen.</span> Bitte versuche es gleich noch einmal.'; }
 });
