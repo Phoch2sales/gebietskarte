@@ -13,7 +13,9 @@
 // Bereitstellen:  supabase functions deploy powertown-upload --no-verify-jwt
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
-import { MAX_BYTES, TOKEN_RE, riskyPdf, sha256hex, sniff } from "./sniff.ts";
+import { MAX_BYTES, TOKEN_RE, inspect, riskyPdf, sha256hex, sniff } from "./sniff.ts";
+import { SITE, mails, sealToken } from "./mail.ts";
+import { alreadySent, mayContact, sendCustomerMail, settings } from "./pt.ts";
 
 function cors(origin: string | null) {
   const allowed = (Deno.env.get("ALLOWED_ORIGINS") || "").split(",").map((s) => s.trim()).filter(Boolean);
@@ -53,15 +55,27 @@ Deno.serve(async (req) => {
   const link = await db.from("powertown_upload_links").select("lead_id,files_count,expires_at").eq("id", linkId).single();
   if (link.error) return out(500, { ok: false, error: "Bitte versuche es gleich noch einmal." });
 
+  // Upload-Link für die Erinnerungen verschlüsselt ablegen (einmalig)
+  await db.from("powertown_upload_links").update({ token_enc: await sealToken(token) }).eq("id", linkId).is("token_enc", null);
+  const customerMail = async (tag: string, make: (l: { name: string; product: string; contact_pref: string; created_at: string }) => { subject: string; html: string }) => {
+    const s = await settings(db);
+    if (!s.mail_customers) return;
+    const lead = await db.from("powertown_leads").select("id,name,email,product,contact_pref,created_at").eq("id", link.data.lead_id).single();
+    if (lead.error || !await mayContact(db, lead.data.id) || await alreadySent(db, lead.data.id, tag)) return;
+    await sendCustomerMail(db, lead.data, tag, make(lead.data));
+  };
+
   if (action === "status") return out(200, { ok: true, files: link.data.files_count, expires_at: link.data.expires_at });
   if (action === "finish") {
     const f = await db.rpc("powertown_upload_finish", { p_token: token });
     if (f.error) return out(500, { ok: false, error: "Bitte versuche es gleich noch einmal." });
+    if ((f.data as { files?: number }).files) await customerMail("Mail 3", (l) => mails.m3_received(l));
     return out(200, f.data);
   }
   if (action === "later") {
     const l = await db.rpc("powertown_upload_later", { p_token: token });
     if (l.error) return out(500, { ok: false, error: "Bitte versuche es gleich noch einmal." });
+    await customerMail("Mail 4", (x) => mails.m4_later(x, SITE + "upload.html#t=" + token, link.data.expires_at));
     return out(200, l.data);
   }
   if (action !== "upload") return out(400, { ok: false, error: "Ungültige Anfrage." });
@@ -73,6 +87,8 @@ Deno.serve(async (req) => {
   const kind = sniff(bytes);
   if (!kind) return out(415, { ok: false, error: "Bitte nur PDF oder Fotos (JPG, PNG, HEIC) hochladen." });
   if (kind.mime === "application/pdf" && riskyPdf(bytes)) return out(415, { ok: false, error: "Diese PDF-Datei können wir aus Sicherheitsgründen nicht annehmen. Bitte schick ein Foto der Abrechnung." });
+  const check = await inspect(bytes, kind.mime);
+  if (check.verdict === "ablehnen") return out(415, { ok: false, error: "Diese Datei können wir aus Sicherheitsgründen nicht annehmen. Bitte mach einfach ein Foto der Abrechnung." });
 
   const path = `${link.data.lead_id}/${crypto.randomUUID()}.${kind.ext}`;
   const up = await db.storage.from("powertown-belege").upload(path, bytes, { contentType: kind.mime, upsert: false });
@@ -83,5 +99,6 @@ Deno.serve(async (req) => {
     console.error("register", reg.error.code);
     return out(410, { ok: false, error: "Der Link ist nicht mehr gültig." });
   }
+  await db.from("powertown_documents").update({ scan_status: check.verdict, scan_note: check.note }).eq("storage_path", path);
   return out(200, { ok: true, files: link.data.files_count + 1 });
 });

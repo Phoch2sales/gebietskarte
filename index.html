@@ -3215,6 +3215,17 @@ function ptSettings() {
       h('div', { class: 'hr-act' }, s.intake_open
         ? h('button', { class: 'btn danger', type: 'button', onclick: () => ptSaveSet({ intake_open: false }) }, 'Formular schließen')
         : h('button', { class: 'btn', type: 'button', onclick: () => { if (confirm('Tarifcheck-Formular öffnen? Ab jetzt werden Anfragen angenommen und gespeichert.')) ptSaveSet({ intake_open: true }); } }, 'Formular öffnen'))),
+    h('h3', null, 'E-Mails'),
+    h('div', { class: 'hr-card' }, h('span', null, s.mail_customers ? h('b', { class: 'hr-pos' }, 'Kundenmails AN – Bestätigungslink, Upload-Link, Eingang, Erinnerungen (Tag 2 und 5) und Widerruf gehen automatisch raus.') : h('b', null, 'Kundenmails AUS – es geht keine Mail an Kunden.')),
+      h('small', { class: 'hr-muted' }, 'Absender ist tarifcheck@phoch2sales.de. Erst einschalten, wenn die 7 Kundenmails juristisch freigegeben sind. Jede gesendete Mail steht im Verlauf des Leads.'),
+      h('div', { class: 'hr-act' }, s.mail_customers
+        ? h('button', { class: 'btn danger', type: 'button', onclick: () => ptSaveSet({ mail_customers: false }) }, 'Kundenmails ausschalten')
+        : h('button', { class: 'btn', type: 'button', onclick: () => { if (confirm('Kundenmails einschalten? Nur nach juristischer Freigabe der Texte.')) ptSaveSet({ mail_customers: true }); } }, 'Kundenmails einschalten'))),
+    h('div', { class: 'hr-card' }, h('span', null, s.notify_florian !== false ? h('b', null, 'Hinweise an dich: AN') : h('b', null, 'Hinweise an dich: AUS')),
+      h('small', { class: 'hr-muted' }, `Neue Anfragen, Bestätigungen, Uploads, Rückrufe und Fristen kommen gesammelt alle 10 Minuten per Mail – nur mit Anfrage-Nummer, ohne Namen. Empfänger: ${s.notify_email || 'deine Anmelde-Adresse'}.`),
+      h('div', { class: 'hr-act' },
+        h('button', { class: 'btn', type: 'button', onclick: () => ptSaveSet({ notify_florian: s.notify_florian === false }) }, s.notify_florian !== false ? 'Hinweise ausschalten' : 'Hinweise einschalten'),
+        h('button', { class: 'btn', type: 'button', onclick: () => { const v = prompt('An welche Adresse sollen die Hinweise gehen? (leer = Anmelde-Adresse)', s.notify_email || ''); if (v !== null) ptSaveSet({ notify_email: v.trim() || null }); } }, 'Empfänger ändern'))),
     h('h3', null, 'Einwilligungen'),
     h('div', { class: 'hr-card' }, h('span', null, s.phone_requires_doi ? h('b', null, 'Anruf erst nach bestätigter Anfrage (Double-Opt-in).') : h('b', { class: 'hr-neg' }, 'Anruf auch ohne bestätigte Anfrage erlaubt.')),
       h('small', { class: 'hr-muted' }, `Einwilligungen gelten ${s.consent_valid_days || 365} Tage ab Erteilung. Bestätigungslinks ${s.doi_valid_days || 7} Tage, Upload-Links ${s.upload_valid_days || 7} Tage. Änderungen nur nach juristischer Prüfung.`),
@@ -3332,10 +3343,10 @@ function ptDocsBox(r) {
       pt.link = { kind: 'upload', url: ptUrl('upload.html', t.data) }; ptCopy(pt.link.url, 'Upload-Link kopiert (7 Tage gültig).'); renderLead();
     })), h('small', { class: 'hr-muted' }, 'Nur PDF, JPG, PNG, HEIC bis 15 MB. Der Link gilt 7 Tage.')));
   for (const d of pt.docs) out.push(h('div', { class: 'hr-card' }, h('div', { class: 'ld-top' }, h('span', null, d.kind + ' · ' + d.mime.replace('application/', '').replace('image/', '') + ' · ' + Math.round(d.size_bytes / 1024) + ' KB · ' + ptTs(d.created_at)),
-    h('span', { class: d.scan_status === 'sauber' ? 'hr-pos' : d.scan_status === 'verdaechtig' ? 'hr-neg' : 'hr-muted' }, d.scan_status === 'ausstehend' ? 'ungeprüft' : d.scan_status)),
+    h('span', { class: d.scan_status === 'sauber' ? 'hr-pos' : d.scan_status === 'verdaechtig' ? 'hr-neg' : 'hr-muted' }, d.scan_status === 'ausstehend' ? 'ungeprüft' : d.scan_status === 'sauber' ? 'Prüfung bestanden' : d.scan_status)), d.scan_note ? h('small', { class: 'hr-muted' }, d.scan_note) : null,
     h('div', { class: 'hr-act' }, ptBtn('Öffnen', async () => {
       if (d.scan_status === 'verdaechtig') { say('Datei ist als verdächtig markiert und wird nicht geöffnet.', true); return; }
-      if (d.scan_status === 'ausstehend' && !confirm('Die Datei ist noch nicht auf Schadsoftware geprüft. Trotzdem öffnen?')) return;
+      if (d.scan_status === 'ausstehend' && !confirm('Die Datei konnte nicht automatisch geprüft werden' + (d.scan_note ? ' (' + d.scan_note + ')' : '') + '. Trotzdem öffnen?')) return;
       const u = await sb.storage.from('powertown-belege').createSignedUrl(d.storage_path, 60); if (u.error) { say(ptErr(u.error), true); return; } window.open(u.data.signedUrl, '_blank', 'noopener');
     }))));
   return out;

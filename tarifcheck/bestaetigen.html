@@ -28,7 +28,7 @@ footer{font-size:.85rem;color:#5b6675;margin-top:30px}footer a{color:inherit}
   <footer>P hoch 2 Sales UG (haftungsbeschränkt), Königsallee 27, 40212 Düsseldorf · <a href="https://www.phoch2sales.de/impressum" rel="noopener">Impressum</a> · <a href="https://www.phoch2sales.de/datenschutz" rel="noopener">Datenschutz</a></footer>
 </main>
 <script>
-const RPC = 'https://exffdaiwysgcjinjkkfb.supabase.co/rest/v1/rpc/powertown_confirm_doi';
+const FN = 'https://exffdaiwysgcjinjkkfb.supabase.co/functions/v1/powertown-confirm';
 const KEY = 'sb_publishable_y8uRMV-ZZwJEbwsv0UbsVA_VwybfSsv';
 const tok = (new URLSearchParams(location.hash.slice(1))).get('t') || '';
 history.replaceState(null, '', location.pathname); // Schlüssel nicht im Verlauf lassen
@@ -37,7 +37,7 @@ if (!/^[0-9a-f]{64}$/.test(tok)) { go.disabled = true; msg.innerHTML = '<span cl
 go.addEventListener('click', async () => {
   go.disabled = true; msg.textContent = 'Einen Moment …';
   try {
-    const r = await fetch(RPC, { method: 'POST', headers: { apikey: KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ p_token: tok }) });
+    const r = await fetch(FN, { method: 'POST', headers: { apikey: KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ token: tok }) });
     const d = await r.json();
     if (d && d.ok) {
       const up = /^[0-9a-f]{64}$/.test(d.upload || '') ? new URL('upload.html#t=' + d.upload, location.href).href : '';

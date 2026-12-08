@@ -20,6 +20,8 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
 
 import { CONSENT_VERSION, validate, type Intake } from "./validate.ts";
+import { SITE, mails } from "./mail.ts";
+import { sendCustomerMail, settings } from "./pt.ts";
 
 const OPEN = ["neu", "doi_ausstehend", "wartet_abrechnung", "abrechnung_eingegangen", "abrechnung_pruefung",
   "vergleich_vorbereitet", "bereit_beratung", "rueckruf_geplant", "kontaktiert", "angebot", "wiedervorlage"];
@@ -101,8 +103,16 @@ Deno.serve(async (req) => {
   }
   const cons = await saveConsents(ins.data);
   if (cons.error) console.error("powertown-intake consents", cons.error.code);
-  // Double-Opt-in: Link und Versand folgen, sobald der Mailweg (Microsoft 365) freigegeben ist (powertown_issue_doi).
   await db.from("powertown_lead_events").insert({ lead_id: ins.data.id, kind: "eingang", channel: row.source as string,
     note: [row.reel_id && "Reel " + row.reel_id, row.utm_campaign && "Kampagne " + row.utm_campaign].filter(Boolean).join(" · ") || null, created_by: null });
+  // Mail 1: Bestätigungslink (Double-Opt-in) – nur wenn Kundenmails freigeschaltet sind (Einstellungen im MultiTool)
+  const s = await settings(db);
+  if (s.mail_customers && row.email) {
+    const doi = await db.rpc("powertown_issue_doi", { p_lead: ins.data.id });
+    if (!doi.error && typeof doi.data === "string") {
+      const lead = { name: row.name as string, product: row.product as string, contact_pref: row.contact_pref as string, created_at: new Date().toISOString() };
+      await sendCustomerMail(db, { id: ins.data.id, email: row.email as string }, "Mail 1", mails.m1_doi(lead, SITE + "bestaetigen.html#t=" + doi.data));
+    } else console.error("issue_doi", doi.error?.code);
+  }
   return out(200, { ok: true });
 });
