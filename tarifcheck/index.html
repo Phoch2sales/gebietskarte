@@ -105,11 +105,11 @@ dialog .db{padding:14px 18px 20px;font-size:.92rem;max-height:70vh;overflow:auto
         <div class="seg"><label><input type="radio" name="product" value="strom"><span>Strom</span></label><label><input type="radio" name="product" value="gas"><span>Gas</span></label><label><input type="radio" name="product" value="beides" checked><span>Beides</span></label></div>
       </fieldset>
       <fieldset><legend>Wie sollen wir uns melden? *</legend>
-        <div class="seg"><label><input type="radio" name="contact_pref" value="telefon" checked><span>Anruf</span></label><label><input type="radio" name="contact_pref" value="whatsapp"><span>WhatsApp</span></label><label><input type="radio" name="contact_pref" value="email"><span>E-Mail</span></label></div>
+        <div class="seg"><label><input type="radio" name="contact_pref" value="telefon" checked><span>Anruf</span></label><label><input type="radio" name="contact_pref" value="email"><span>E-Mail</span></label></div>
       </fieldset>
       <div class="g2">
-        <label class="f">Telefon <span class="opt" id="phoneHint">(für Anruf/WhatsApp)</span><input type="tel" name="phone" autocomplete="tel" maxlength="40"></label>
-        <label class="f">E-Mail <span class="opt" id="mailHint">(optional)</span><input type="email" name="email" autocomplete="email" maxlength="200"></label>
+        <label class="f">Telefon <span class="opt" id="phoneHint">* (für den Rückruf)</span><input type="tel" name="phone" autocomplete="tel" maxlength="40"></label>
+        <label class="f">E-Mail <span class="opt" id="mailHint">*</span><input type="email" name="email" autocomplete="email" maxlength="200" required></label>
       </div>
       <details><summary>Freiwillig: aktueller Anbieter, Verbrauch, Nachricht</summary>
         <div style="display:grid;gap:12px;margin-top:10px">
@@ -123,7 +123,7 @@ dialog .db{padding:14px 18px 20px;font-size:.92rem;max-height:70vh;overflow:auto
       </details>
       <div class="hp" aria-hidden="true"><label>Website<input type="text" name="website" tabindex="-1" autocomplete="off"></label></div>
       <label class="chk"><input type="checkbox" name="consent_privacy" required><span>Ich habe die <button type="button" class="lnk" data-legal="datenschutz" style="background:none;border:0;padding:0;font:inherit;color:var(--navy2);text-decoration:underline;cursor:pointer">Datenschutzhinweise</button> gelesen. *</span></label>
-      <label class="chk"><input type="checkbox" name="consent_contact" required><span>Ich bin einverstanden, dass P² Sales mich zu dieser Anfrage auf dem oben gewählten Weg (Anruf, WhatsApp oder E-Mail) kontaktiert. Widerruf jederzeit möglich. *</span></label>
+      <label class="chk"><input type="checkbox" name="consent_contact" required><span>Ich bin einverstanden, dass P² Sales mich zu dieser Anfrage auf dem oben gewählten Weg (Anruf oder E-Mail) kontaktiert. Widerruf jederzeit möglich. *</span></label>
       <label class="chk"><input type="checkbox" name="consent_marketing"><span>Freiwillig: Ihr dürft mich auch später über neue Tarife und Aktionen informieren. Jederzeit widerrufbar.</span></label>
       <div class="msg err" id="err" role="alert" hidden></div>
       <button class="go" type="submit" id="go">Tarif checken lassen</button>
@@ -147,10 +147,10 @@ const SB_KEY = 'sb_publishable_y8uRMV-ZZwJEbwsv0UbsVA_VwybfSsv';
 
 const LEGAL = { datenschutz: ['ENTWURF – vor Livegang anwaltlich prüfen lassen.',
   'Verantwortlich: P hoch 2 Sales UG (haftungsbeschränkt), Königsallee 27, 40212 Düsseldorf, f.pfeufer@phoch2sales.de, +49 211 238 55 199.',
-  'Welche Daten: Name, Postleitzahl, Telefonnummer und/oder E-Mail-Adresse, Kundenart, gewünschte Prüfung (Strom/Gas), bevorzugter Kontaktweg sowie freiwillig aktueller Anbieter, ungefährer Verbrauch und deine Nachricht. Außerdem, über welchen Beitrag oder welche Kampagne du gekommen bist (z. B. Reel-Kennung).',
+  'Welche Daten: Name, Postleitzahl, E-Mail-Adresse, bei Wunsch nach Rückruf deine Telefonnummer, Kundenart, gewünschte Prüfung (Strom/Gas), bevorzugter Kontaktweg sowie freiwillig aktueller Anbieter, ungefährer Verbrauch und deine Nachricht. Außerdem, über welchen Beitrag oder welche Kampagne du gekommen bist (z. B. Reel-Kennung).',
   'Wozu: Bearbeitung deiner Anfrage und Kontaktaufnahme zur Tarifprüfung (Art. 6 Abs. 1 lit. b DSGVO, vorvertragliche Maßnahmen auf deine Anfrage). Werbliche Informationen nur, wenn du das zweite Häkchen setzt (Art. 6 Abs. 1 lit. a DSGVO); diese Einwilligung kannst du jederzeit widerrufen, z. B. per E-Mail.',
   'Schutz vor Missbrauch: Zur Begrenzung von Massenanfragen speichern wir kurzzeitig einen verschlüsselten Kennwert (Hash) deiner IP-Adresse, nicht die IP-Adresse selbst; er wird nach spätestens zwei Tagen gelöscht.',
-  'Empfänger: Deine Anfrage wird ausschließlich von P² Sales bearbeitet und nicht automatisch an Dritte oder Vertriebspartner weitergegeben. Hosting der Datenbank: Supabase [Region bitte prüfen und eintragen]. Webseite: [Hosting-Anbieter bitte eintragen].',
+  'Empfänger: Deine Anfrage wird ausschließlich von P² Sales bearbeitet und nicht automatisch an Dritte oder Vertriebspartner weitergegeben. Hosting der Datenbank: Supabase (Server in der EU, Region Irland). Versand unserer E-Mails: Microsoft 365. Webseite: GitHub Pages (GitHub Inc., USA). [Rechtsgrundlagen der Drittlandübermittlung und Auftragsverarbeitung bitte juristisch ergänzen.]',
   'Speicherdauer: Anfragen ohne Vertragsabschluss löschen wir spätestens nach 12 Monaten, soweit keine gesetzlichen Aufbewahrungspflichten bestehen.',
   'Deine Rechte: Auskunft, Berichtigung, Löschung, Einschränkung, Datenübertragbarkeit, Widerspruch und Beschwerde bei einer Datenschutz-Aufsichtsbehörde.'] };
 const dlg = document.getElementById('legal');
@@ -169,8 +169,8 @@ const f = document.getElementById('f'), err = document.getElementById('err'), go
 const pref = () => f.contact_pref.value;
 function hints() {
   const p = pref();
-  document.getElementById('phoneHint').textContent = p === 'email' ? '(optional)' : '* (für Anruf/WhatsApp)';
-  document.getElementById('mailHint').textContent = p === 'email' ? '*' : '(optional)';
+  document.getElementById('phoneHint').textContent = p === 'email' ? '(optional)' : '* (für den Rückruf)';
+  document.getElementById('mailHint').textContent = '*';
 }
 f.addEventListener('change', hints); hints();
 const show = m => { err.textContent = m; err.hidden = !m; if (m) err.scrollIntoView({ block: 'center', behavior: 'smooth' }); };
@@ -180,8 +180,8 @@ f.addEventListener('submit', async e => {
   const v = n => (f[n] && f[n].value || '').trim();
   if (v('name').length < 2) return show('Bitte gib deinen Namen an.');
   if (!/^\d{5}$/.test(v('zip'))) return show('Bitte gib eine gültige Postleitzahl an.');
-  if (pref() !== 'email' && v('phone').replace(/\D/g, '').length < 6) return show('Für einen Rückruf oder WhatsApp brauchen wir deine Telefonnummer.');
-  if (pref() === 'email' && !/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(v('email'))) return show('Für eine Antwort per E-Mail brauchen wir deine E-Mail-Adresse.');
+  if (pref() !== 'email' && v('phone').replace(/\D/g, '').length < 6) return show('Für einen Rückruf brauchen wir deine Telefonnummer.');
+  if (!/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(v('email'))) return show('Bitte gib deine E-Mail-Adresse an – dorthin schicken wir dir den Bestätigungslink.');
   if (!f.consent_privacy.checked) return show('Bitte bestätige, dass du die Datenschutzhinweise gelesen hast.');
   if (!f.consent_contact.checked) return show('Bitte bestätige, dass wir dich zu deiner Anfrage kontaktieren dürfen.');
   const body = { ...src, request_id: requestId, started_at: startedAt, name: v('name'), zip: v('zip'), phone: v('phone'), email: v('email'),
