@@ -66,3 +66,14 @@ psql -d test -f supabase/tests/powertown_crm_test.sql
 - Supabase-Secrets (von Florian gesetzt): `MS_TENANT_ID`, `MS_CLIENT_ID`, `MS_CLIENT_SECRET` (läuft nach 24 Monaten ab → Ende 2028 erneuern), `MS_SENDER`.
 - Edge Function `powertown-mail` (JWT-Prüfung aus, prüft selbst auf aktiven Admin): bisher nur Aktion `test` → Testmail an die eigene Adresse. Erfolgreich getestet am 01.12.2026.
 - Kunden-Mails (DOI-Link, Upload-Link, Erinnerungen) erst nach juristischer Freigabe der Texte.
+
+## Mail-Automatik (Stand 08.12.2026, vorbereitet im Branch `powertown-mailautomatik`)
+- SQL: `supabase/powertown_mail_automatik.sql` (Schalter, Zeitplan pg_cron alle 10 Minuten, Upload-Link verschlüsselt, Antworten zuordnen).
+- Neue Funktionen: `powertown-confirm` (Bestätigung + Mail 2), `powertown-cron` (Erinnerungen, Widerruf-Mail, Hinweise an Florian, Postfach lesen). Geändert: `powertown-intake` (Mail 1), `powertown-upload` (Mail 3/4, erweiterte Inhaltsprüfung).
+- Vor dem Bereitstellen `scripts/sync-shared.sh` ausführen (kopiert `_shared/*.ts` in die Funktionen).
+- Vault-Geheimnis `powertown_cron_key` = Service-Role-Schlüssel (Florian trägt ein).
+- Alle Schalter stehen auf AUS: Kundenmails, Antworten zuordnen. Hinweise an Florian: AN.
+- Antworten lesen – Exchange Online PowerShell (Florian, einmalig; gleiche App und gleicher Bereich wie beim Senden):
+  `New-ManagementRoleAssignment -App <ServicePrincipal-ID der App "P2 Supabase Mailversand"> -Role "Application Mail.Read" -CustomResourceScope "Nur Tarifcheck"`
+  Test: `Test-ServicePrincipalAuthorization -Identity <ServicePrincipal-ID> -Resource tarifcheck@phoch2sales.de` → Mail.Read True; Admin-Postfach → False.
+- Testplan: `supabase/tests/powertown_komplett_test.md`.

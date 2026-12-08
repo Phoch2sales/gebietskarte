@@ -5,7 +5,7 @@
 export const SITE = "https://phoch2sales.github.io/gebietskarte/tarifcheck/";
 export const MULTITOOL = "https://phoch2sales.github.io/gebietskarte/";
 
-async function graphToken(): Promise<string> {
+export async function graphToken(): Promise<string> {
   const tenant = Deno.env.get("MS_TENANT_ID"), id = Deno.env.get("MS_CLIENT_ID"), secret = Deno.env.get("MS_CLIENT_SECRET");
   if (!tenant || !id || !secret) throw new Error("Mail-Zugangsdaten fehlen in den Supabase-Secrets.");
   const r = await fetch(`https://login.microsoftonline.com/${encodeURIComponent(tenant)}/oauth2/v2.0/token`, {
@@ -100,6 +100,7 @@ const KIND: Record<string, string> = {
   neue_anfrage: "Neue Anfrage", doi_bestaetigt: "Anfrage bestätigt (Double-Opt-in)", abrechnung_eingegangen: "Abrechnung eingegangen",
   abrechnung_spaeter: "Kunde reicht die Abrechnung später nach", abrechnung_fehlt: "Abrechnung fehlt seit 2 Tagen", beratungsbereit: "Bereit zur Beratung",
   rueckruf_faellig: "Rückruf fällig", frist: "Kündigungsfrist naht", wiedervorlage: "Wiedervorlage fällig", widerruf: "Widerruf eingegangen",
+  antwort: "Kunde hat geantwortet – bitte in Outlook (tarifcheck@) lesen", antwort_unbekannt: "Mail von unbekannter Adresse in tarifcheck@",
 };
 export function digest(items: { kind: string; lead_ref: string | null; created_at: string }[]): Mail {
   const rows = items.map((n) => `<tr><td style="padding:4px 10px 4px 0">${esc(new Date(n.created_at).toLocaleString("de-DE", { timeZone: "Europe/Berlin", dateStyle: "short", timeStyle: "short" }))}</td><td style="padding:4px 10px 4px 0"><b>${esc(KIND[n.kind] || n.kind)}</b></td><td style="padding:4px 0">#${esc(n.lead_ref || "–")}</td></tr>`).join("");

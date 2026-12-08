@@ -2,11 +2,11 @@
 import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
 import { type Mail, sendMail } from "./mail.ts";
 
-export type Settings = { mail_customers: boolean; notify_florian: boolean; notify_email: string | null; owner_id: string | null; cron_last_daily: string | null };
+export type Settings = { mail_inbox: boolean; inbox_checked_at: string | null; mail_customers: boolean; notify_florian: boolean; notify_email: string | null; owner_id: string | null; cron_last_daily: string | null };
 
 export async function settings(db: SupabaseClient): Promise<Settings> {
-  const r = await db.from("powertown_settings").select("mail_customers,notify_florian,notify_email,owner_id,cron_last_daily").eq("id", 1).maybeSingle();
-  return (r.data as Settings) || { mail_customers: false, notify_florian: false, notify_email: null, owner_id: null, cron_last_daily: null };
+  const r = await db.from("powertown_settings").select("*").eq("id", 1).maybeSingle();
+  return (r.data as Settings) || { mail_inbox: false, inbox_checked_at: null, mail_customers: false, notify_florian: false, notify_email: null, owner_id: null, cron_last_daily: null };
 }
 
 // Mails 2–6 nur mit gültiger Kontakt-Einwilligung (E-Mail oder Telefon – siehe Prüffrage 2 im Prüfpaket)

@@ -42,3 +42,15 @@ $job$);
 
 -- Prüfen:  select * from cron.job;   select * from cron.job_run_details order by start_time desc limit 10;
 -- Abschalten: select cron.unschedule('powertown-cron');
+
+-- 6) Antworten der Kunden im Postfach tarifcheck@ lesen und zuordnen ---------------------------------------
+--    Voraussetzung in Microsoft 365 (einmalig, von Florian): der Entra-App „P2 Supabase Mailversand“ zusätzlich die
+--    Exchange-Rolle „Application Mail.Read“ geben – mit demselben Bereich „Nur Tarifcheck“ (siehe POWERTOWN_SETUP.md).
+alter table public.powertown_settings
+  add column if not exists mail_inbox       boolean not null default false,  -- Antworten automatisch zuordnen
+  add column if not exists inbox_checked_at timestamptz;                      -- bis hierhin wurde das Postfach gelesen
+
+alter table public.powertown_notifications drop constraint if exists powertown_notifications_kind_check;
+alter table public.powertown_notifications add constraint powertown_notifications_kind_check check (kind in (
+  'neue_anfrage','doi_bestaetigt','abrechnung_eingegangen','abrechnung_spaeter','abrechnung_fehlt','beratungsbereit',
+  'rueckruf_faellig','frist','wiedervorlage','widerruf','antwort','antwort_unbekannt'));

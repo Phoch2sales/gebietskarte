@@ -5,12 +5,14 @@
 //  2. Erinnerungen an Kunden: Mail 5 (2 Tage nach Bestätigung) und Mail 6 (5 Tage nach Bestätigung), solange keine Abrechnung da ist
 //  3. Widerruf-Bestätigung an Kunden (Mail 7)
 //  4. Sammel-Benachrichtigung an Florian (nur Anfrage-Nummer und Art, keine Namen)
+//  5. (vor 2.) Antworten im Postfach tarifcheck@ dem Lead zuordnen, „Stopp“ als Widerruf eintragen (Schalter mail_inbox)
 // Kundenmails nur, wenn powertown_settings.mail_customers = true.
 // Aufruf nur mit dem Service-Schlüssel (Authorization: Bearer …). Bereitstellen: supabase functions deploy powertown-cron --no-verify-jwt
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
 import { SITE, digest, mails, openToken, sendMail } from "./mail.ts";
 import { alreadySent, florianAddress, mayContact, sendCustomerMail, settings } from "./pt.ts";
+import { processInbox } from "./inbox.ts";
 
 const DAY = 86_400_000;
 
@@ -30,6 +32,15 @@ Deno.serve(async (req) => {
     const p = await db.rpc("powertown_plan_notifications"); report.vorgemerkt = p.error ? "Fehler" : Number(p.data);
     const g = await db.rpc("powertown_purge"); report.geloescht = g.error ? "Fehler" : Number(g.data);
     await db.from("powertown_settings").update({ cron_last_daily: today }).eq("id", 1);
+  }
+
+  // 1b) Antworten der Kunden zuordnen (vor den Erinnerungen, damit ein „Stopp“ sofort wirkt)
+  if (s.mail_inbox) {
+    try {
+      const ib = await processInbox(db, s.inbox_checked_at);
+      await db.from("powertown_settings").update({ inbox_checked_at: ib.until }).eq("id", 1);
+      report.antworten = ib.matched; report.stopp = ib.stopped; report.unbekannt = ib.unknown;
+    } catch (e) { console.error("inbox", e instanceof Error ? e.message.slice(0, 200) : "?"); report.antworten = "Fehler"; }
   }
 
   if (s.mail_customers) {

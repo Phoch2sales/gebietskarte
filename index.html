@@ -3221,6 +3221,9 @@ function ptSettings() {
       h('div', { class: 'hr-act' }, s.mail_customers
         ? h('button', { class: 'btn danger', type: 'button', onclick: () => ptSaveSet({ mail_customers: false }) }, 'Kundenmails ausschalten')
         : h('button', { class: 'btn', type: 'button', onclick: () => { if (confirm('Kundenmails einschalten? Nur nach juristischer Freigabe der Texte.')) ptSaveSet({ mail_customers: true }); } }, 'Kundenmails einschalten'))),
+    h('div', { class: 'hr-card' }, h('span', null, s.mail_inbox ? h('b', { class: 'hr-pos' }, 'Antworten zuordnen: AN') : h('b', null, 'Antworten zuordnen: AUS')),
+      h('small', { class: 'hr-muted' }, 'Liest alle 10 Minuten neue Mails im Postfach tarifcheck@ (nur lesen, ohne KI) und ordnet sie über die Absenderadresse dem Lead zu. Ein eindeutiges „Stopp“ wird als Widerruf eingetragen. Alles andere liest du in Outlook. Voraussetzung: Leseberechtigung für tarifcheck@ in Microsoft 365.' + (s.inbox_checked_at ? ' Zuletzt gelesen: ' + ptTs(s.inbox_checked_at) + '.' : '')),
+      h('div', { class: 'hr-act' }, h('button', { class: 'btn', type: 'button', onclick: () => ptSaveSet({ mail_inbox: !s.mail_inbox }) }, s.mail_inbox ? 'Zuordnen ausschalten' : 'Zuordnen einschalten'))),
     h('div', { class: 'hr-card' }, h('span', null, s.notify_florian !== false ? h('b', null, 'Hinweise an dich: AN') : h('b', null, 'Hinweise an dich: AUS')),
       h('small', { class: 'hr-muted' }, `Neue Anfragen, Bestätigungen, Uploads, Rückrufe und Fristen kommen gesammelt alle 10 Minuten per Mail – nur mit Anfrage-Nummer, ohne Namen. Empfänger: ${s.notify_email || 'deine Anmelde-Adresse'}.`),
       h('div', { class: 'hr-act' },
