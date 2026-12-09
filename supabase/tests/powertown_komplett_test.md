@@ -22,7 +22,7 @@ Voraussetzung: `powertown_mail_automatik.sql` ausgeführt, Funktionen bereitgest
 | 6 | Upload-Seite: Testfoto (JPG) hochladen, „Fertig – abschicken“ | Datei mit „Prüfung bestanden“; **Mail 3**; Status „Abrechnung eingegangen“ |
 | 7 | Upload einer PDF mit JavaScript (Testdatei) | wird abgelehnt mit Hinweis „Bitte mach einfach ein Foto“ |
 | 8 | Nach ≤ 10 Minuten | Sammel-Hinweis an Florian (nur Anfrage-Nummer, keine Namen) |
-| 9 | Erinnerungen: zweiten Test-Lead bis Schritt 4, dann im SQL Editor `doi_confirmed_at` um 2 Tage bzw. 5 Tage zurücksetzen | **Mail 5** bzw. **Mail 6** mit gültigem Upload-Link (beim nächsten 10-Minuten-Lauf) |
+| 9 | Erinnerungen: zweiten Test-Lead bis Schritt 4, dann im SQL Editor `doi_confirmed_at` um 1 Tag bzw. 2 Tage zurücksetzen | **Mail 5** bzw. **Mail 6** mit gültigem Upload-Link (beim nächsten 10-Minuten-Lauf) |
 | 10 | Im MultiTool alle Kontakt-Einwilligungen des Test-Leads widerrufen | **Mail 7** „Wir melden uns nicht mehr“; danach keine weiteren Mails |
 | 11 | Formular **schließen**, Kundenmails **aus** (bis zur Freigabe), Test-Leads löschen | Seite meldet „noch nicht geöffnet“ |
 

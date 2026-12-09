@@ -2,7 +2,7 @@
 // Wird alle 10 Minuten vom Zeitplan (pg_cron, siehe supabase/powertown_mail_automatik.sql) aufgerufen.
 // Aufgaben:
 //  1. einmal täglich: Fristen/Rückrufe/Wiedervorlagen vormerken (powertown_plan_notifications) und Löschfristen anwenden (powertown_purge)
-//  2. Erinnerungen an Kunden: Mail 5 (2 Tage nach Bestätigung) und Mail 6 (5 Tage nach Bestätigung), solange keine Abrechnung da ist
+//  2. Erinnerungen an Kunden: Mail 5 (1 Tag nach Bestätigung) und Mail 6 (2 Tage nach Bestätigung), solange keine Abrechnung da ist
 //  3. Widerruf-Bestätigung an Kunden (Mail 7)
 //  4. Sammel-Benachrichtigung an Florian (nur Anfrage-Nummer und Art, keine Namen)
 //  5. (vor 2.) Antworten im Postfach tarifcheck@ dem Lead zuordnen, „Stopp“ als Widerruf eintragen (Schalter mail_inbox)
@@ -47,11 +47,11 @@ Deno.serve(async (req) => {
     // 2) Erinnerungen
     const cand = await db.from("powertown_leads").select("id,name,email,product,contact_pref,created_at,doi_confirmed_at")
       .eq("status", "wartet_abrechnung").eq("docs_status", "fehlt").not("doi_confirmed_at", "is", null).not("email", "is", null)
-      .lt("doi_confirmed_at", new Date(Date.now() - 2 * DAY).toISOString()).limit(200);
+      .lt("doi_confirmed_at", new Date(Date.now() - 1 * DAY).toISOString()).limit(200);
     let n5 = 0, n6 = 0;
     for (const l of cand.data || []) {
       const age = Date.now() - new Date(l.doi_confirmed_at).getTime();
-      const tag = age >= 5 * DAY ? "Mail 6" : "Mail 5";
+      const tag = age >= 2 * DAY ? "Mail 6" : "Mail 5";
       if (tag === "Mail 5" && await alreadySent(db, l.id, "Mail 5")) continue;
       if (tag === "Mail 6" && await alreadySent(db, l.id, "Mail 6")) continue;
       if (!await mayContact(db, l.id)) continue;

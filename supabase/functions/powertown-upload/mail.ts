@@ -83,7 +83,7 @@ ${button("Abrechnung hochladen", link)}<p>Der Link gilt bis ${esc(fmtDate(until)
 <p>Du möchtest doch keinen Tarifcheck mehr? Dann antworte einfach mit „Stopp“. Wir melden uns dann nicht mehr.</p>`, fmtDate(l.created_at)) };
   },
   m6_last(l: LeadForMail, link: string, until: string): Mail {
-    return { subject: "Letzte Erinnerung: dein Upload-Link läuft in 2 Tagen ab", html: wrap(
+    return { subject: "Letzte Erinnerung: deine Abrechnung für den Tarifcheck", html: wrap(
       `<p>Hallo ${esc(l.name)},</p><p>dein Link zum Hochladen der Abrechnung gilt noch bis ${esc(fmtDate(until))}:</p>${button("Abrechnung hochladen", link)}
 <p>Das ist unsere letzte Erinnerung per E-Mail. Keine Abrechnung zur Hand? Dann melden wir uns trotzdem ${WAY(l.contact_pref)} und klären den Rest im Gespräch.</p>
 <p>Du möchtest keinen Tarifcheck mehr? Antworte einfach mit „Stopp“.</p>`, fmtDate(l.created_at)) };

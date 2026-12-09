@@ -3216,7 +3216,7 @@ function ptSettings() {
         ? h('button', { class: 'btn danger', type: 'button', onclick: () => ptSaveSet({ intake_open: false }) }, 'Formular schließen')
         : h('button', { class: 'btn', type: 'button', onclick: () => { if (confirm('Tarifcheck-Formular öffnen? Ab jetzt werden Anfragen angenommen und gespeichert.')) ptSaveSet({ intake_open: true }); } }, 'Formular öffnen'))),
     h('h3', null, 'E-Mails'),
-    h('div', { class: 'hr-card' }, h('span', null, s.mail_customers ? h('b', { class: 'hr-pos' }, 'Kundenmails AN – Bestätigungslink, Upload-Link, Eingang, Erinnerungen (Tag 2 und 5) und Widerruf gehen automatisch raus.') : h('b', null, 'Kundenmails AUS – es geht keine Mail an Kunden.')),
+    h('div', { class: 'hr-card' }, h('span', null, s.mail_customers ? h('b', { class: 'hr-pos' }, 'Kundenmails AN – Bestätigungslink, Upload-Link, Eingang, Erinnerungen (nach 1 und 2 Tagen) und Widerruf gehen automatisch raus.') : h('b', null, 'Kundenmails AUS – es geht keine Mail an Kunden.')),
       h('small', { class: 'hr-muted' }, 'Absender ist tarifcheck@phoch2sales.de. Erst einschalten, wenn die 7 Kundenmails juristisch freigegeben sind. Jede gesendete Mail steht im Verlauf des Leads.'),
       h('div', { class: 'hr-act' }, s.mail_customers
         ? h('button', { class: 'btn danger', type: 'button', onclick: () => ptSaveSet({ mail_customers: false }) }, 'Kundenmails ausschalten')
